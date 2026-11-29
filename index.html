@@ -63,6 +63,7 @@ function route() {
   lastFocus = document.activeElement;
   $("pTitle").innerHTML = `<span class="ico" style="--c:${t.color}">${t.icon}</span>${t.name}`;
   $("pSub").textContent = t.blurb;
+  document.querySelector(".panel").classList.toggle("wide", !!t.wide);
   cleanup = t.render($("pBody")) || null;
   document.title = t.name + " – ToolsGalore";
   $("overlay").classList.add("open"); document.body.style.overflow = "hidden";

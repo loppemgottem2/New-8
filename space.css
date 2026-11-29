@@ -67,3 +67,7 @@ textarea{min-height:96px;resize:vertical}
 .win{width:110px;height:110px;border-radius:50%;background:radial-gradient(circle,#1e2a78,#0b1033);display:grid;place-items:center;text-align:center;padding:14px;font-size:.78rem;font-weight:700;color:#c7d2fe;text-transform:uppercase;letter-spacing:.03em;transition:opacity .3s}
 @media (max-width:520px){.grid{grid-template-columns:1fr 1fr;gap:10px}.box{padding:16px}.box small{display:none}.row{grid-template-columns:1fr}.hero{padding-top:28px}}
 @media (prefers-reduced-motion:reduce){.box,.panel{transition:none;animation:none}}
+
+.panel.wide{width:min(980px,100%)}
+#sq{aspect-ratio:16/10;max-height:66vh}
+@media (max-width:620px){#sq{aspect-ratio:1/1;max-height:62vh}}

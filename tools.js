@@ -99,10 +99,10 @@ window.TOOLS = [
     }
   },
   {
-    id: "squish", name: "Stress Ball", blurb: "A gooey 3D ball: squeeze it, grab it, throw it.", color: "#22d3ee",
+    id: "squish", wide: true, name: "Stress Ball", blurb: "A gooey 3D ball: squeeze it, grab it, throw it.", color: "#22d3ee",
     icon: S('<path d="M12 3c5 0 9 3.6 9 8.6 0 5-4 9.4-9 9.4s-9-4.4-9-9.4C3 6.6 7 3 12 3z"/><path d="M8 8.5c1-1.2 2.4-1.8 3.8-1.8" />'),
     render(el) {
-      el.innerHTML = `<div style="position:relative"><canvas id="sq" style="width:100%;aspect-ratio:1;display:block;touch-action:none;cursor:grab;border-radius:16px"></canvas>
+      el.innerHTML = `<div style="position:relative"><canvas id="sq" style="width:100%;display:block;touch-action:none;cursor:grab;border-radius:16px"></canvas>
         <div id="sqMsg" class="muted" style="position:absolute;inset:0;display:grid;place-items:center">Loading 3D…</div></div>
         <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Touch = dent · Hold = squish into the floor · Drag = grab &amp; throw · Tap = poke · Multi-finger works</p>
         <label>Color</label><div id="sqCol" style="display:flex;gap:8px;flex-wrap:wrap"></div>
@@ -125,19 +125,31 @@ window.TOOLS = [
         el.querySelector("#sqMsg").remove();
         renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
         renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-        const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(38, 1, 0.1, 50); camera.position.set(0, 0.9, 7.4); camera.lookAt(0, 0.15, 0);
+        const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, 0.1, 80);
         const pmrem = new THREE.PMREMGenerator(renderer); const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = env;
         const key = new THREE.DirectionalLight(0xffffff, 1.5); key.position.set(-2.5, 6, 3.5); key.castShadow = true;
-        key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 0.5, far: 20 }); key.shadow.radius = 6; key.shadow.bias = -0.0005;
+        key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 25 }); key.shadow.radius = 6; key.shadow.bias = -0.0005;
         scene.add(key);
         const rimL = new THREE.DirectionalLight(0x9fb4ff, 1.1); rimL.position.set(4, 1, -4); scene.add(rimL);
 
         // invisible box the ball lives in (matches what you see)
-        const BOX = { x0: -2.05, x1: 2.05, y0: -1.75, y1: 2.1, z0: -1.4, z1: 1.2 };
+        const BOX = { x0: -2.7, x1: 2.7, y0: -1.6, y1: 2.1, z0: -1.8, z1: 1.8 };
+        // camera looks at the box from a slight side angle and backs off until every corner of the box is in view
+        function fitCamera() {
+          const az = 0.5, elv = 0.3, dir = new THREE.Vector3(Math.sin(az) * Math.cos(elv), Math.sin(elv), Math.cos(az) * Math.cos(elv)), c = new THREE.Vector3(0, (BOX.y0 + BOX.y1) / 2 - 0.15, 0), v = new THREE.Vector3();
+          for (let dist = 5; dist < 40; dist += 0.15) {
+            camera.position.copy(c).addScaledVector(dir, dist); camera.lookAt(c); camera.updateMatrixWorld(); let ok = true;
+            for (const x of [BOX.x0, BOX.x1]) for (const y of [BOX.y0, BOX.y1]) for (const z of [BOX.z0, BOX.z1]) { v.set(x, y, z).project(camera); if (Math.abs(v.x) > 0.94 || Math.abs(v.y) > 0.94) ok = false; }
+            if (ok) break;
+          }
+        }
         const floor = new THREE.Mesh(new THREE.PlaneGeometry(14, 14), new THREE.ShadowMaterial({ opacity: 0.45 }));
         floor.rotation.x = -Math.PI / 2; floor.position.y = BOX.y0; floor.receiveShadow = true; scene.add(floor);
+        // barely-there glass edges so you can see the box and its walls
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(BOX.x1 - BOX.x0, BOX.y1 - BOX.y0, BOX.z1 - BOX.z0)), new THREE.LineBasicMaterial({ color: 0xaab8ff, transparent: true, opacity: 0.16 }));
+        edges.position.set((BOX.x0 + BOX.x1) / 2, (BOX.y0 + BOX.y1) / 2, (BOX.z0 + BOX.z1) / 2); scene.add(edges);
 
-        const R = 1.0, geo = new THREE.SphereGeometry(R, 150, 110), posA = geo.attributes.position, n = posA.count;
+        const R = 1.15, geo = new THREE.SphereGeometry(R, 150, 110), posA = geo.attributes.position, n = posA.count;
         const rest = Float32Array.from(posA.array), D = new Float32Array(n * 3), V = new Float32Array(n * 3);
         const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.8, sheenRoughness: 0.35, envMapIntensity: 1.15 });
         setColor = () => { mat.color.setHSL(col[0] / 360, col[1] / 100, 0.5); mat.sheenColor.setHSL(col[0] / 360, 0.6, 0.8); };
@@ -147,7 +159,7 @@ window.TOOLS = [
         const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 24), new THREE.MeshBasicMaterial({ visible: false })); group.add(hitSphere);
 
         // body physics: the ball falls, rolls and bumps the walls of the box
-        const B = new THREE.Vector3(0, 0.9, 0), BV = new THREE.Vector3(), F = new THREE.Vector3();
+        const B = new THREE.Vector3(0, 0.5, 0), BV = new THREE.Vector3(), F = new THREE.Vector3();
         const walls = [[1, 0, 0, BOX.x1], [-1, 0, 0, -BOX.x0], [0, 1, 0, BOX.y1], [0, -1, 0, -BOX.y0], [0, 0, 1, BOX.z1], [0, 0, -1, -BOX.z0]].map(([x, y, z, d]) => ({ n: new THREE.Vector3(x, y, z), d, nl: new THREE.Vector3(), dl: 0, pen: 0 }));
 
         const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), qInv = new THREE.Quaternion();
@@ -179,8 +191,8 @@ window.TOOLS = [
         let raf, last = performance.now(); const t0 = last;
         function frame(now) {
           raf = requestAnimationFrame(frame);
-          const w = cv.clientWidth; if (!w) return;
-          if (cv.width !== Math.round(w * renderer.getPixelRatio())) { renderer.setSize(w, w, false); camera.aspect = 1; camera.updateProjectionMatrix(); }
+          const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
+          if (cv.width !== Math.round(w * renderer.getPixelRatio()) || cv.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); fitCamera(); }
           const dt = Math.min(1 / 30, ((now || performance.now()) - last) / 1000); last = now || performance.now();
           const soft = +el.querySelector("#sqSoft").value, k = 0.05 / soft, damp = 0.86 + 0.04 * Math.min(1, soft), t = (last - t0) / 1000;
           const touching = [...ptrs.values()], grabbed = touching.some(p => p.mode === "drag");
@@ -189,11 +201,11 @@ window.TOOLS = [
           F.set(0, -9.8, 0);
           for (const p of touching) {
             const hw = tmp.copy(p.hit).multiplyScalar(R).applyQuaternion(group.quaternion).add(B); // where the finger holds the ball now
-            if (p.mode === "drag") { F.addScaledVector(tmp2.copy(p.target).sub(hw), 60); }          // grab pulls the whole ball
+            if (p.mode === "drag") { F.addScaledVector(tmp2.copy(p.target).sub(hw), 22); }          // grab pulls the whole ball
             else { const depth = Math.min(1, 0.2 + (last - p.t0) / 1100); F.addScaledVector(tmp2.copy(p.hit).applyQuaternion(group.quaternion), -10 * depth); } // press pushes it into the floor/walls
             // local stretch: what the body can't keep up with, the goo makes up for (with resistance)
-            p.off.copy(p.target).sub(hw); const m = p.off.length(), mx = R * 0.35; if (m > mx) p.off.multiplyScalar(mx / m);
-            p.off.multiplyScalar(p.mode === "drag" ? 0.55 * Math.min(1.3, soft) : 0); p.off.applyQuaternion(qInv.copy(group.quaternion).invert());
+            p.off.copy(p.target).sub(hw); const m = p.off.length(), mx = R * 0.8; if (m > mx) p.off.multiplyScalar(mx / m);
+            p.off.multiplyScalar(p.mode === "drag" ? Math.min(1.3, soft) : 0); p.off.applyQuaternion(qInv.copy(group.quaternion).invert());
           }
           let onFloor = false;
           for (const W of walls) { // soft contact with each wall of the invisible box
@@ -222,7 +234,7 @@ window.TOOLS = [
             for (const f of Fp) {
               const c = x * f.h.x + y * f.h.y + z * f.h.z;
               r -= Math.exp(-(1 - c) * 16) * 0.38 * f.depth * R;
-              if (f.o.lengthSq() > 0) { const wgt = Math.exp(-(1 - c) * 10); ox += f.o.x * wgt; oy += f.o.y * wgt; oz += f.o.z * wgt; }
+              if (f.o.lengthSq() > 0) { const wgt = Math.exp(-(1 - c) * 9); ox += f.o.x * wgt; oy += f.o.y * wgt; oz += f.o.z * wgt; }
             }
             const tx = x * r + ox, ty = y * r + oy, tz = z * r + oz;
             V[i3] = (V[i3] + (tx - D[i3]) * k) * damp; D[i3] += V[i3];
