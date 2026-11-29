@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>QuickKit – Free Everyday Tools</title>
+<meta name="description" content="Free, fast tools for phone and PC: tip calculator, word counter, random picker, unit converter and more.">
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+</head>
+<body>
+<header><div class="nav">
+  <a class="logo" href="./"><span>QuickKit</span></a>
+  <nav><a href="#tools">Tools</a><a href="privacy.html">Privacy</a></nav>
+</div></header>
+
+<div class="wrap">
+<main>
+  <section class="hero">
+    <h1>Free tools that just work.</h1>
+    <p>No sign-up, no downloads. Works on your phone and your PC.</p>
+  </section>
+
+  <div class="ad" data-slot="top"></div>
+
+  <div class="card" id="tools">
+    <div class="tabs">
+      <button class="on" data-t="tip">Tip &amp; Split</button>
+      <button data-t="words">Word Counter</button>
+      <button data-t="pick">Random Picker</button>
+      <button data-t="unit">Unit Converter</button>
+      <button data-t="pass">Password Maker</button>
+    </div>
+
+    <div class="tool on" id="tip">
+      <h2>Tip &amp; Bill Splitter</h2>
+      <div class="row">
+        <div><label>Bill amount</label><input id="bill" type="number" inputmode="decimal" placeholder="50.00"></div>
+        <div><label>Tip %</label><input id="tipp" type="number" value="18"></div>
+      </div>
+      <label>People</label><input id="ppl" type="number" value="1" min="1">
+      <div class="result" id="tipOut">Enter a bill amount</div>
+    </div>
+
+    <div class="tool" id="words">
+      <h2>Word &amp; Character Counter</h2>
+      <textarea id="txt" placeholder="Paste or type text here…"></textarea>
+      <div class="result" id="wordOut">0 words · 0 characters · 0 min read</div>
+    </div>
+
+    <div class="tool" id="pick">
+      <h2>Random Picker</h2>
+      <label>One option per line</label>
+      <textarea id="opts" placeholder="Pizza&#10;Tacos&#10;Sushi"></textarea>
+      <button id="pickBtn">Pick one</button>
+      <div class="result" id="pickOut"></div>
+    </div>
+
+    <div class="tool" id="unit">
+      <h2>Unit Converter</h2>
+      <div class="row">
+        <div><label>Value</label><input id="uval" type="number" value="1"></div>
+        <div><label>Convert</label><select id="utype">
+          <option value="km-mi">Kilometers → Miles</option>
+          <option value="mi-km">Miles → Kilometers</option>
+          <option value="kg-lb">Kilograms → Pounds</option>
+          <option value="lb-kg">Pounds → Kilograms</option>
+          <option value="c-f">Celsius → Fahrenheit</option>
+          <option value="f-c">Fahrenheit → Celsius</option>
+          <option value="cm-in">Centimeters → Inches</option>
+          <option value="in-cm">Inches → Centimeters</option>
+        </select></div>
+      </div>
+      <div class="result" id="unitOut"></div>
+    </div>
+
+    <div class="tool" id="pass">
+      <h2>Strong Password Maker</h2>
+      <label>Length</label><input id="plen" type="number" value="16" min="6" max="64">
+      <button id="passBtn">Generate</button>
+      <div class="result" id="passOut" style="word-break:break-all"></div>
+    </div>
+  </div>
+
+  <div class="ad" data-slot="inContent"></div>
+
+  <div class="card">
+    <h2>Why QuickKit?</h2>
+    <p>Everything runs right in your browser, so it's instant and nothing you type is uploaded. Bookmark this page so you always have these tools handy.</p>
+  </div>
+
+  <div class="ad" data-slot="footer"></div>
+</main>
+
+<aside><div class="sticky"><div class="ad tall" data-slot="sidebar"></div></div></aside>
+</div>
+
+<footer>© <span id="yr"></span> QuickKit · <a href="privacy.html">Privacy Policy</a></footer>
+
+<script src="ads.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+$('yr').textContent=new Date().getFullYear();
+document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tabs button,.tool').forEach(e=>e.classList.remove('on'));
+  b.classList.add('on');$(b.dataset.t).classList.add('on');
+});
+function tip(){const b=+$('bill').value,p=+$('tipp').value,n=Math.max(1,+$('ppl').value||1);
+  if(!b){$('tipOut').textContent='Enter a bill amount';return}
+  const t=b*p/100;$('tipOut').textContent=`Tip $${t.toFixed(2)} · Total $${(b+t).toFixed(2)} · Each $${((b+t)/n).toFixed(2)}`}
+['bill','tipp','ppl'].forEach(i=>$(i).oninput=tip);
+$('txt').oninput=()=>{const t=$('txt').value,w=(t.trim().match(/\S+/g)||[]).length;
+  $('wordOut').textContent=`${w} words · ${t.length} characters · ${Math.ceil(w/200)} min read`};
+$('pickBtn').onclick=()=>{const o=$('opts').value.split('\n').map(s=>s.trim()).filter(Boolean);
+  $('pickOut').textContent=o.length?'🎉 '+o[Math.floor(Math.random()*o.length)]:'Add some options first'};
+const U={'km-mi':v=>v*0.621371,'mi-km':v=>v/0.621371,'kg-lb':v=>v*2.20462,'lb-kg':v=>v/2.20462,'c-f':v=>v*9/5+32,'f-c':v=>(v-32)*5/9,'cm-in':v=>v/2.54,'in-cm':v=>v*2.54};
+function unit(){$('unitOut').textContent=+U[$('utype').value](+$('uval').value).toFixed(4)}
+$('uval').oninput=$('utype').onchange=unit;unit();
+$('passBtn').onclick=()=>{const c='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*?',a=new Uint32Array(Math.min(64,Math.max(6,+$('plen').value)));
+  crypto.getRandomValues(a);$('passOut').textContent=[...a].map(x=>c[x%c.length]).join('')};
+</script>
+</body>
+</html>

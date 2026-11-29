@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Earnings Console</title>
+<link rel="stylesheet" href="style.css">
+<script src="config.js"></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+</head>
+<body>
+
+<div id="login" class="center">
+  <div class="card">
+    <h2>Developer Console</h2>
+    <p style="color:var(--muted)">Sign in with the Google account that owns your AdSense. Google only shows earnings to that account, so nobody else can see them.</p>
+    <button id="signin">Sign in with Google</button>
+    <button id="demo" class="ghost">Preview with demo data</button>
+    <div class="err" id="err"></div>
+  </div>
+</div>
+
+<div id="dash" style="display:none">
+  <header><div class="nav">
+    <span class="logo"><span>Earnings Console</span> <span id="badge"></span></span>
+    <nav><a href="./">Site</a><a href="#" id="refresh">Refresh</a><a href="#" id="out">Sign out</a></nav>
+  </div></header>
+  <div style="max-width:1100px;margin:auto;padding:16px">
+    <h3>Today</h3>
+    <div class="stats" id="today"></div>
+    <h3>Last 7 days</h3>
+    <div class="stats" id="week"></div>
+    <h3>Last 30 days</h3>
+    <div class="stats" id="month"></div>
+    <div class="card">
+      <h2>Daily earnings (30 days)</h2>
+      <div id="chart"></div>
+    </div>
+    <div class="card" style="overflow-x:auto">
+      <h2>Day by day</h2>
+      <table id="tbl"></table>
+    </div>
+    <p style="color:var(--muted);font-size:.85rem">These are AdSense's estimated earnings. They update every few hours, and the final amount is settled at the end of each month.</p>
+  </div>
+</div>
+
+<script>
+const C = window.SITE_CONFIG, $ = id => document.getElementById(id);
+const API = "https://adsense.googleapis.com/v2/";
+const METRICS = ["ESTIMATED_EARNINGS","PAGE_VIEWS","IMPRESSIONS","CLICKS","PAGE_VIEWS_RPM"];
+let token = null, account = null, currency = "USD";
+
+const money = v => new Intl.NumberFormat(undefined,{style:"currency",currency}).format(+v||0);
+const num = v => (+v||0).toLocaleString();
+
+$('signin').onclick = () => {
+  if (!window.google || !google.accounts) { $('err').textContent = "Google sign-in is still loading. Try again in a second."; return; }
+  if (C.GOOGLE_OAUTH_CLIENT_ID.startsWith("YOUR_")) { $('err').textContent = "Add your Google OAuth Client ID in config.js first."; return; }
+  google.accounts.oauth2.initTokenClient({
+    client_id: C.GOOGLE_OAUTH_CLIENT_ID,
+    scope: "https://www.googleapis.com/auth/adsense.readonly",
+    callback: r => { if (r.error) { $('err').textContent = r.error; return; } token = r.access_token; load(); }
+  }).requestAccessToken();
+};
+
+async function get(path) {
+  const r = await fetch(API + path, { headers: { Authorization: "Bearer " + token } });
+  if (!r.ok) throw new Error((await r.json()).error?.message || r.status);
+  return r.json();
+}
+async function report(range, byDate) {
+  const q = new URLSearchParams({ dateRange: range });
+  METRICS.forEach(m => q.append("metrics", m));
+  if (byDate) q.append("dimensions", "DATE");
+  return get(account + "/reports:generate?" + q);
+}
+const totals = rep => { const o = {}; rep.headers.forEach((h,i) => { if (h.type !== "DIMENSION") o[h.name] = rep.totals?.cells[i]?.value; if (h.currencyCode) currency = h.currencyCode; }); return o; };
+const rows = rep => (rep.rows||[]).map(r => Object.fromEntries(rep.headers.map((h,i) => [h.name, r.cells[i].value])));
+
+async function load() {
+  try {
+    $('err').textContent = "Loading…";
+    if (!account) {
+      const a = await get("accounts");
+      if (!a.accounts?.length) throw new Error("No AdSense account found for this Google account.");
+      account = a.accounts[0].name;
+    }
+    const [t, w, m, d] = await Promise.all([report("TODAY"), report("LAST_7_DAYS"), report("LAST_30_DAYS"), report("LAST_30_DAYS", true)]);
+    render(totals(t), totals(w), totals(m), rows(d), false);
+  } catch (e) { $('err').textContent = "Error: " + e.message; $('login').style.display = ""; $('dash').style.display = "none"; }
+}
+
+function statBlock(o) {
+  return [["Earnings", money(o.ESTIMATED_EARNINGS), "money"], ["Page views", num(o.PAGE_VIEWS)], ["Ad impressions", num(o.IMPRESSIONS)],
+          ["Clicks", num(o.CLICKS)], ["Page RPM", money(o.PAGE_VIEWS_RPM)]]
+    .map(([k,v,c]) => `<div class="stat"><div class="k">${k}</div><div class="v ${c||""}">${v}</div></div>`).join("");
+}
+
+function render(t, w, m, days, demo) {
+  $('login').style.display = "none"; $('dash').style.display = "";
+  $('badge').innerHTML = demo ? '<span class="demo-badge">DEMO DATA</span>' : "";
+  $('today').innerHTML = statBlock(t); $('week').innerHTML = statBlock(w); $('month').innerHTML = statBlock(m);
+  const max = Math.max(...days.map(d => +d.ESTIMATED_EARNINGS), 0.01), W = 100 / Math.max(days.length, 1);
+  $('chart').innerHTML = `<svg viewBox="0 0 100 40" preserveAspectRatio="none" style="width:100%;height:200px">${
+    days.map((d,i) => { const h = +d.ESTIMATED_EARNINGS / max * 38; return `<rect x="${i*W+W*.15}" y="${40-h}" width="${W*.7}" height="${h}" rx=".4" fill="var(--accent)"><title>${d.DATE}: ${money(d.ESTIMATED_EARNINGS)}</title></rect>`; }).join("")
+  }</svg>`;
+  $('tbl').innerHTML = "<tr><th>Date</th><th>Earnings</th><th>Views</th><th>Clicks</th><th>RPM</th></tr>" +
+    days.slice().reverse().map(d => `<tr><td>${d.DATE}</td><td>${money(d.ESTIMATED_EARNINGS)}</td><td>${num(d.PAGE_VIEWS)}</td><td>${num(d.CLICKS)}</td><td>${money(d.PAGE_VIEWS_RPM)}</td></tr>`).join("");
+}
+
+$('demo').onclick = () => {
+  const days = [...Array(30)].map((_, i) => { const dt = new Date(Date.now() - (29-i)*864e5), pv = 800 + i*40 + Math.random()*300|0, e = pv/1000*(4+Math.random()*3);
+    return { DATE: dt.toISOString().slice(0,10), ESTIMATED_EARNINGS: e.toFixed(2), PAGE_VIEWS: pv, IMPRESSIONS: pv*4, CLICKS: pv*0.012|0, PAGE_VIEWS_RPM: (e/pv*1000).toFixed(2) }; });
+  const sum = arr => { const o = {}; ["ESTIMATED_EARNINGS","PAGE_VIEWS","IMPRESSIONS","CLICKS"].forEach(k => o[k] = arr.reduce((s,d) => s + +d[k], 0)); o.PAGE_VIEWS_RPM = o.ESTIMATED_EARNINGS/o.PAGE_VIEWS*1000; return o; };
+  render(sum(days.slice(-1)), sum(days.slice(-7)), sum(days), days, true);
+};
+$('refresh').onclick = e => { e.preventDefault(); token ? load() : $('demo').click(); };
+$('out').onclick = e => { e.preventDefault(); if (token && window.google) google.accounts.oauth2.revoke(token); token = account = null; $('dash').style.display = "none"; $('login').style.display = ""; $('err').textContent = ""; };
+</script>
+</body>
+</html>
