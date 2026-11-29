@@ -71,3 +71,6 @@ textarea{min-height:96px;resize:vertical}
 .panel.wide{width:min(980px,100%)}
 #sq{aspect-ratio:16/10;max-height:66vh}
 @media (max-width:620px){#sq{aspect-ratio:1/1;max-height:62vh}}
+.sq-ctl{display:grid;grid-template-columns:repeat(4,1fr);gap:4px 16px;align-items:end}
+.sq-ctl input[type=range]{padding:0;width:100%}
+@media (max-width:620px){.sq-ctl{grid-template-columns:1fr 1fr}}

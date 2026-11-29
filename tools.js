@@ -105,12 +105,16 @@ window.TOOLS = [
       el.innerHTML = `<div style="position:relative"><canvas id="sq" style="width:100%;display:block;touch-action:none;cursor:grab;border-radius:16px"></canvas>
         <div id="sqMsg" class="muted" style="position:absolute;inset:0;display:grid;place-items:center">Loading 3D…</div></div>
         <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Drag the ball = grab &amp; throw · Drag empty space = spin the box · Touch = dent · Hold = squish · Tap = poke</p>
-        <label>Color</label><div id="sqCol" style="display:flex;gap:8px;flex-wrap:wrap"></div>
-        <label>Squishiness</label><input type="range" id="sqSoft" min="0.4" max="1.8" step="0.05" value="1" style="padding:0">`;
+        <div class="sq-ctl">
+          <div><label>Color</label><div id="sqCol" style="display:flex;gap:6px;flex-wrap:wrap"></div></div>
+          <div><label>Squishiness</label><input type="range" id="sqSoft" min="0.4" max="1.8" step="0.05" value="1"></div>
+          <div><label>Viscosity</label><input type="range" id="sqVisc" min="0.4" max="2" step="0.05" value="1.2"></div>
+          <div><label>Stretchiness</label><input type="range" id="sqStr" min="0.3" max="2" step="0.05" value="1"></div>
+        </div>`;
       const COLS = [[330, 85], [190, 80], [265, 70], [145, 60], [40, 92], [0, 80], [210, 15]];
       let col = JSON.parse(store.get("sq-col") || "[330,85]"), setColor = () => {};
       const colEl = el.querySelector("#sqCol");
-      const ui = () => colEl.innerHTML = COLS.map(c => `<button data-c="${c}" aria-label="color" style="all:unset;cursor:pointer;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,hsl(${c[0]},${c[1]}%,78%),hsl(${c[0]},${c[1]}%,45%));border:2px solid ${c + "" === col + "" ? "#fff" : "transparent"}"></button>`).join("");
+      const ui = () => colEl.innerHTML = COLS.map(c => `<button data-c="${c}" aria-label="color" style="all:unset;cursor:pointer;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 30%,hsl(${c[0]},${c[1]}%,78%),hsl(${c[0]},${c[1]}%,45%));border:2px solid ${c + "" === col + "" ? "#fff" : "transparent"}"></button>`).join("");
       colEl.onclick = e => { const b = e.target.closest("button"); if (b) { col = b.dataset.c.split(",").map(Number); store.set("sq-col", JSON.stringify(col)); ui(); setColor(); } };
       ui();
       let stop = false, cleanup = () => {};
@@ -136,11 +140,19 @@ window.TOOLS = [
         const BOX = { x0: -2.7, x1: 2.7, y0: -1.85, y1: 1.85, z0: -1.8, z1: 1.8 };
         const boxG = new THREE.Group(); boxG.rotation.set(0.32, -0.5, 0); scene.add(boxG); // drag empty space to spin it
         // camera looks at the box from a slight side angle and backs off until every corner of the box is in view
-        function fitCamera() {
-          const rad = Math.hypot(BOX.x1, BOX.y1, BOX.z1) * 0.93, half = THREE.MathUtils.degToRad(camera.fov / 2);
-          const fit = Math.min(Math.sin(half), Math.sin(Math.atan(Math.tan(half) * camera.aspect)));
-          camera.position.set(0, 0, rad / fit); camera.lookAt(0, 0, 0);
+        const corners = []; for (const x of [BOX.x0, BOX.x1]) for (const y of [BOX.y0, BOX.y1]) for (const z of [BOX.z0, BOX.z1]) corners.push(new THREE.Vector3(x, y, z));
+        let camDist = 12; const cw = new THREE.Vector3(), probe = new THREE.PerspectiveCamera();
+        function neededDist() { // smallest distance at which all 8 corners of the rotated box are on screen
+          boxG.updateMatrixWorld(); probe.fov = camera.fov; probe.aspect = camera.aspect; probe.near = 0.1; probe.far = 100; probe.updateProjectionMatrix();
+          let lo = 2, hi = 40;
+          for (let it = 0; it < 16; it++) {
+            const mid = (lo + hi) / 2; probe.position.set(0, 0, mid); probe.lookAt(0, 0, 0); probe.updateMatrixWorld(); let ok = true;
+            for (const c of corners) { cw.copy(c).applyMatrix4(boxG.matrixWorld).project(probe); if (Math.abs(cw.x) > 0.9 || Math.abs(cw.y) > 0.9 || cw.z > 1) { ok = false; break; } }
+            ok ? hi = mid : lo = mid;
+          }
+          return hi;
         }
+        function fitCamera(instant) { const d = neededDist(); camDist = instant ? d : camDist + (d - camDist) * 0.12; camera.position.set(0, 0, camDist); camera.lookAt(0, 0, 0); }
         // the box's inner walls catch the ball's shadow, whichever side is down
         const shell = new THREE.Mesh(new THREE.BoxGeometry(BOX.x1 - BOX.x0, BOX.y1 - BOX.y0, BOX.z1 - BOX.z0), new THREE.ShadowMaterial({ opacity: 0.45, side: THREE.BackSide }));
         shell.receiveShadow = true; boxG.add(shell);
@@ -150,7 +162,7 @@ window.TOOLS = [
 
         const R = 1.15, geo = new THREE.SphereGeometry(R, 150, 110), posA = geo.attributes.position, n = posA.count;
         const rest = Float32Array.from(posA.array), D = new Float32Array(n * 3), V = new Float32Array(n * 3);
-        const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.28, clearcoat: 1, clearcoatRoughness: 0.06, sheen: 0.8, sheenRoughness: 0.35, envMapIntensity: 1.15 });
+        const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, sheen: 0.9, sheenRoughness: 0.3, envMapIntensity: 1.3, ior: 1.45, specularIntensity: 1 });
         setColor = () => { mat.color.setHSL(col[0] / 360, col[1] / 100, 0.5); mat.sheenColor.setHSL(col[0] / 360, 0.6, 0.8); };
         setColor();
         const ball = new THREE.Mesh(geo, mat); ball.castShadow = true;
@@ -158,7 +170,7 @@ window.TOOLS = [
         const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 24), new THREE.MeshBasicMaterial({ visible: false })); group.add(hitSphere);
 
         // body physics: the ball falls, rolls and bumps the walls of the box
-        const B = new THREE.Vector3(0, 0.5, 0), BV = new THREE.Vector3(), F = new THREE.Vector3();
+        const B = new THREE.Vector3(0, 0.5, 0), BV = new THREE.Vector3(), F = new THREE.Vector3(); let slump = 0;
         const walls = [[1, 0, 0, BOX.x1], [-1, 0, 0, -BOX.x0], [0, 1, 0, BOX.y1], [0, -1, 0, -BOX.y0], [0, 0, 1, BOX.z1], [0, 0, -1, -BOX.z0]].map(([x, y, z, d]) => ({ n: new THREE.Vector3(x, y, z), d, nl: new THREE.Vector3(), dl: 0, pen: 0 }));
 
         const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), qInv = new THREE.Quaternion();
@@ -197,9 +209,11 @@ window.TOOLS = [
         function frame(now) {
           raf = requestAnimationFrame(frame);
           const w = cv.clientWidth, h = cv.clientHeight; if (!w || !h) return;
-          if (cv.width !== Math.round(w * renderer.getPixelRatio()) || cv.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); fitCamera(); }
+          if (cv.width !== Math.round(w * renderer.getPixelRatio()) || cv.height !== Math.round(h * renderer.getPixelRatio())) { renderer.setSize(w, h, false); camera.aspect = w / h; camera.updateProjectionMatrix(); fitCamera(true); }
+          fitCamera();
           const dt = Math.min(1 / 30, ((now || performance.now()) - last) / 1000); last = now || performance.now();
-          const soft = +el.querySelector("#sqSoft").value, k = 0.05 / soft, damp = 0.86 + 0.04 * Math.min(1, soft), t = (last - t0) / 1000;
+          const soft = +el.querySelector("#sqSoft").value, visc = +el.querySelector("#sqVisc").value, str = +el.querySelector("#sqStr").value;
+          const k = 0.045 / visc, damp = Math.min(0.95, 0.84 + 0.06 * visc), t = (last - t0) / 1000; // thicker goo = slower, less bouncy
           const touching = [...ptrs.values()].filter(p => p.mode !== "spin"), grabbed = touching.some(p => p.mode === "drag");
 
           // ---- body forces ----
@@ -209,11 +223,11 @@ window.TOOLS = [
           for (const p of touching) {
             const hw = tmp.copy(p.hit).multiplyScalar(R).applyQuaternion(group.quaternion).add(B); // where the finger holds the ball now
             const tL = toLocal(p.target.clone());
-            if (p.mode === "drag") { F.addScaledVector(tmp2.copy(tL).sub(hw), 22); }          // grab pulls the whole ball
+            if (p.mode === "drag") { F.addScaledVector(tmp2.copy(tL).sub(hw), 22 / str); }          // grab pulls the whole ball
             else { const depth = Math.min(1, 0.2 + (last - p.t0) / 1100); F.addScaledVector(tmp2.copy(p.hit).applyQuaternion(group.quaternion), -10 * depth); } // press pushes it into the floor/walls
             // local stretch: what the body can't keep up with, the goo makes up for (with resistance)
-            p.off.copy(tL).sub(hw); const m = p.off.length(), mx = R * 0.8; if (m > mx) p.off.multiplyScalar(mx / m);
-            p.off.multiplyScalar(p.mode === "drag" ? Math.min(1.3, soft) : 0); p.off.applyQuaternion(qInv.copy(group.quaternion).invert());
+            p.off.copy(tL).sub(hw); const m = p.off.length(), mx = R * 0.8 * str; if (m > mx) p.off.multiplyScalar(mx / m);
+            p.off.multiplyScalar(p.mode === "drag" ? Math.min(1.4, str) : 0); p.off.applyQuaternion(qInv.copy(group.quaternion).invert());
           }
           let onFloor = false;
           for (const W of walls) { // soft contact with each wall of the invisible box
@@ -229,27 +243,39 @@ window.TOOLS = [
           if (onFloor && !grabbed) { const vt = tmp2.copy(BV).addScaledVector(gDir, -BV.dot(gDir)), sp = vt.length(); if (sp > 0.01) group.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(tmp.copy(gDir).negate().cross(vt).normalize(), sp * dt / R)); }
           group.updateMatrixWorld();
           qInv.copy(group.quaternion).invert();
+          // slump: resting goo slowly sags and spreads; picking it up lets it round out again
+          slump += ((onFloor && !grabbed ? Math.min(1, 0.25 + 0.45 * visc) : 0) - slump) * dt * (onFloor && !grabbed ? 0.9 / visc : 2.5);
+          const gB = tmp.copy(gDir).applyQuaternion(qInv).clone(), sa = 1 - 0.32 * slump, sb = 1 / Math.sqrt(sa);
           let squash = 0;
-          for (const W of walls) { W.nl.copy(W.n).applyQuaternion(qInv); W.dl = W.d - B.dot(W.n); W.pen = Math.max(0, R * 1.03 - W.dl); squash += W.pen; }
+          for (const W of walls) {
+            W.nl.copy(W.n).applyQuaternion(qInv); W.dl = W.d - B.dot(W.n);
+            const side = Math.abs(W.n.dot(gDir)) < 0.5, reach = R * 1.03 * (side ? sb : 1);
+            W.pen = Math.max(0, reach - W.dl); W.near = Math.max(0, 1 - Math.max(0, W.dl - R * 0.6) / (R * 0.9)); squash += W.pen * (side ? 0.3 : 1);
+          }
 
           // ---- surface deformation ----
           const Fp = touching.map(p => ({ h: p.hit, o: p.off, depth: (p.mode === "press" ? Math.min(1, 0.18 + (last - p.t0) / 1100) : 0.16) * Math.min(1.5, soft) }));
           const bulge = (Fp.reduce((s, f) => s + f.depth, 0) * 0.05 + squash * 0.45) * R;
           for (let i = 0; i < n; i++) {
             const i3 = i * 3, x = rest[i3] / R, y = rest[i3 + 1] / R, z = rest[i3 + 2] / R;
-            let r = R * 0.012 * Math.sin(x * 3 + t * 0.7) * Math.sin(y * 3.4 - t * 0.5) * Math.sin(z * 2.8 + t * 0.6) + bulge;
+            let r = R * 0.01 * Math.sin(x * 3 + t * 0.4) * Math.sin(y * 3.4 - t * 0.3) * Math.sin(z * 2.8 + t * 0.35) + bulge;
             let ox = 0, oy = 0, oz = 0;
             for (const f of Fp) {
               const c = x * f.h.x + y * f.h.y + z * f.h.z;
               r -= Math.exp(-(1 - c) * 16) * 0.38 * f.depth * R;
               if (f.o.lengthSq() > 0) { const wgt = Math.exp(-(1 - c) * 9); ox += f.o.x * wgt; oy += f.o.y * wgt; oz += f.o.z * wgt; }
             }
-            const tx = x * r + ox, ty = y * r + oy, tz = z * r + oz;
+            let tx = x * r + ox, ty = y * r + oy, tz = z * r + oz;
+            if (slump > 0.01) { // sag along gravity, spread sideways (volume kept), bottom stays put
+              const hc = x * gB.x + y * gB.y + z * gB.z, px0 = x - gB.x * hc, py0 = y - gB.y * hc, pz0 = z - gB.z * hc;
+              tx += (px0 * (sb - 1) + gB.x * hc * (sa - 1) + gB.x * (1 - sa)) * R; ty += (py0 * (sb - 1) + gB.y * hc * (sa - 1) + gB.y * (1 - sa)) * R; tz += (pz0 * (sb - 1) + gB.z * hc * (sa - 1) + gB.z * (1 - sa)) * R;
+              for (const W of walls) { if (!W.near) continue; const c = x * W.nl.x + y * W.nl.y + z * W.nl.z; if (c > 0) { const f = c * c * c * W.near * slump * 0.55 * R; tx += W.nl.x * f; ty += W.nl.y * f; tz += W.nl.z * f; } } // ooze into walls & corners
+            }
             V[i3] = (V[i3] + (tx - D[i3]) * k) * damp; D[i3] += V[i3];
             V[i3 + 1] = (V[i3 + 1] + (ty - D[i3 + 1]) * k) * damp; D[i3 + 1] += V[i3 + 1];
             V[i3 + 2] = (V[i3 + 2] + (tz - D[i3 + 2]) * k) * damp; D[i3 + 2] += V[i3 + 2];
             let px = rest[i3] + D[i3], py = rest[i3 + 1] + D[i3 + 1], pz = rest[i3 + 2] + D[i3 + 2];
-            for (const W of walls) { if (!W.pen) continue; const dist = px * W.nl.x + py * W.nl.y + pz * W.nl.z - W.dl; if (dist > 0) { px -= W.nl.x * dist; py -= W.nl.y * dist; pz -= W.nl.z * dist; } } // flatten against floor/walls
+            for (const W of walls) { if (!W.pen && !W.near) continue; const dist = px * W.nl.x + py * W.nl.y + pz * W.nl.z - W.dl, e = R * 0.12; if (dist > -e) { const sh = dist > e ? dist : (dist + e) * (dist + e) / (4 * e); px -= W.nl.x * sh; py -= W.nl.y * sh; pz -= W.nl.z * sh; } } // flatten against floor/walls
             posA.array[i3] = px; posA.array[i3 + 1] = py; posA.array[i3 + 2] = pz;
           }
           posA.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
