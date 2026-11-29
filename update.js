@@ -2,7 +2,10 @@
 // browser's cached copies of the site files with fresh ones from the server.
 // If anything changed, refresh the cache and reload so you always get the newest version.
 (() => {
-  const FILES = [location.pathname, "space.css", "space.js", "tools.js", "ads.js", "config.js"];
+  const FILES = [location.pathname, "space.css", "space.js", "tools.js", "ads.js", "config.js", "update.js"];
+  const root = document.documentElement;
+  const reveal = () => root.classList.remove("checking");
+  setTimeout(reveal, 2500); // never keep the page hidden for long, even on slow connections
   let busy = false;
 
   async function check() {
@@ -16,20 +19,18 @@
         const [a, b] = await Promise.all([fresh.text(), fetch(f, { cache: "force-cache" }).then(r => r.text())]);
         if (a !== b) { changed = true; await fetch(f, { cache: "reload" }); } // overwrite the stale cached copy
       }));
-      const v = document.getElementById("ver");
-      if (v && newest) v.textContent = "Updated " + new Date(newest).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
+      window.__ver = newest;
+      const setVer = () => { const v = document.getElementById("ver"); if (v && newest) v.textContent = "Updated " + new Date(newest).toLocaleString([], { dateStyle: "medium", timeStyle: "short" }); };
+      document.readyState === "loading" ? document.addEventListener("DOMContentLoaded", setVer) : setVer();
       if (changed) {
         let last = 0; try { last = +sessionStorage.getItem("tg-upd") || 0; } catch {}
         if (Date.now() - last > 20000) { // guard against reload loops
           try { sessionStorage.setItem("tg-upd", Date.now()); } catch {}
-          const t = document.createElement("div");
-          t.textContent = "✨ New version found, updating…";
-          t.style.cssText = "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:99;background:#8b9cff;color:#0a0b16;font-weight:700;padding:10px 18px;border-radius:12px";
-          document.body.appendChild(t);
-          setTimeout(() => location.reload(), 700);
+          location.reload(); return; // apply the new version right away
         }
       }
     } catch {} finally { busy = false; }
+    reveal();
   }
 
   check();
