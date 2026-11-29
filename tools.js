@@ -114,12 +114,12 @@ window.TOOLS = [
       const MATS = [ // swatch preview, name
         ["goo", "Goo", "radial-gradient(circle at 35% 30%,#ffd1ea,#ec4899 55%,#831843)"],
         ["glass", "Glass", "radial-gradient(circle at 35% 30%,#fff,rgba(200,230,255,.35) 50%,rgba(120,160,200,.5))"],
-        ["jello", "Jello", "radial-gradient(circle at 35% 30%,#ffb4b4,#ef4444 55%,#7f1d1d)"],
         ["force", "Forcefield", "radial-gradient(circle,rgba(34,211,238,.1) 40%,#22d3ee 70%,rgba(34,211,238,.2))"],
         ["beach", "Beach ball", "conic-gradient(#ef4444 0 60deg,#fff 0 120deg,#3b82f6 0 180deg,#fff 0 240deg,#facc15 0 300deg,#fff 0)"],
         ["metal", "Metal", "radial-gradient(circle at 35% 30%,#fff,#9ca3af 45%,#374151)"],
         ["amethyst", "Amethyst", "conic-gradient(from 30deg,#c4b5fd,#7c3aed,#a78bfa,#4c1d95,#ddd6fe,#6d28d9,#c4b5fd)"]];
-      let matId = store.get("sq-mat") || "goo", setMaterial = () => {};
+      let matId = store.get("sq-mat") || "goo"; if (!MATS.some(m => m[0] === matId)) matId = "goo";
+      let setMaterial = () => {};
       const colEl = el.querySelector("#sqCol");
       const ui = () => colEl.innerHTML = MATS.map(([id, name, bg]) => `<button data-m="${id}" title="${name}" aria-label="${name}" style="all:unset;cursor:pointer;width:22px;height:22px;border-radius:50%;background:${bg};border:2px solid ${id === matId ? "#fff" : "rgba(255,255,255,.15)"}"></button>`).join("");
       colEl.onclick = e => { const b = e.target.closest("button"); if (b) { matId = b.dataset.m; store.set("sq-mat", matId); ui(); setMaterial(); } };
@@ -193,8 +193,7 @@ window.TOOLS = [
         const MAT = {
           goo: () => new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setHSL(330 / 360, 0.85, 0.5), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, sheen: 0.9, sheenColor: new THREE.Color().setHSL(330 / 360, 0.6, 0.8), sheenRoughness: 0.3, envMapIntensity: 1.3, ior: 1.45, specularIntensity: 1 }),
           glass: () => new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: texBubbles, transmission: 1, thickness: 0.6, roughness: 0.02, ior: 1.5, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2, attenuationColor: new THREE.Color(0xd8ecff), attenuationDistance: 6 }),
-          jello: () => new THREE.MeshPhysicalMaterial({ color: 0xffb0b0, transmission: 0.85, thickness: 0.9, roughness: 0.1, ior: 1.34, clearcoat: 1, clearcoatRoughness: 0.05, attenuationColor: new THREE.Color(0xff3b3b), attenuationDistance: 2.6, envMapIntensity: 1.4, specularIntensity: 1 }),
-          force: () => new THREE.MeshPhysicalMaterial({ color: 0x000000, emissive: 0x22d3ee, emissiveMap: texHex, emissiveIntensity: 1.6, transparent: true, opacity: 0.45, roughness: 0.2, metalness: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+          force: () => new THREE.MeshPhysicalMaterial({ color: 0x000000, emissive: 0x22d3ee, emissiveMap: texHex, emissiveIntensity: 1.3, transparent: true, opacity: 0.22, roughness: 0.2, metalness: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
           beach: () => new THREE.MeshPhysicalMaterial({ map: texBeach, roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.15, sheen: 0.3 }),
           metal: () => new THREE.MeshPhysicalMaterial({ color: 0xe8ebf0, metalness: 1, roughness: 0.18, clearcoat: 0.3, envMapIntensity: 2.6 }),
           amethyst: () => new THREE.MeshPhysicalMaterial({ color: 0xc4a5ff, normalMap: texFacets, normalScale: new THREE.Vector2(1.2, 1.2), transmission: 0.82, thickness: 0.9, roughness: 0.04, ior: 2.0, iridescence: 0.7, iridescenceIOR: 1.6, clearcoat: 1, clearcoatRoughness: 0.02, attenuationColor: new THREE.Color(0x7c3aed), attenuationDistance: 2.2, envMapIntensity: 1.6, specularIntensity: 1 })
@@ -207,7 +206,8 @@ window.TOOLS = [
         const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 24), new THREE.MeshBasicMaterial({ visible: false })); group.add(hitSphere);
 
         // body physics: the ball falls, rolls and bumps the walls of the box
-        const B = new THREE.Vector3(0, 0.5, 0), BV = new THREE.Vector3(), F = new THREE.Vector3(); let slump = 0;
+        const B = new THREE.Vector3(0, 0.5, 0), BV = new THREE.Vector3(), F = new THREE.Vector3(), W8 = new THREE.Vector3(); let slump = 0; // W8 = spin (angular velocity)
+        const vA = new THREE.Vector3(), vB = new THREE.Vector3(), vC = new THREE.Vector3();
         const walls = [[1, 0, 0, BOX.x1], [-1, 0, 0, -BOX.x0], [0, 1, 0, BOX.y1], [0, -1, 0, -BOX.y0], [0, 0, 1, BOX.z1], [0, 0, -1, -BOX.z0]].map(([x, y, z, d]) => ({ n: new THREE.Vector3(x, y, z), d, nl: new THREE.Vector3(), dl: 0, pen: 0 }));
 
         const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), qInv = new THREE.Quaternion();
@@ -237,7 +237,8 @@ window.TOOLS = [
           if (p.mode === "press" && performance.now() - p.t0 < 220) { // tap: gooey jiggle + a poke
             for (let i = 0; i < n; i++) { const x = rest[i * 3] / R, y = rest[i * 3 + 1] / R, z = rest[i * 3 + 2] / R, c = x * p.hit.x + y * p.hit.y + z * p.hit.z;
               const f = (-Math.exp(-(1 - c) * 10) * 0.07 + 0.012) * R * (0.1 + 0.9 * Math.min(1, soft)); V[i * 3] += x * f; V[i * 3 + 1] += y * f; V[i * 3 + 2] += z * f; }
-            BV.add(tmp.copy(p.hit).applyQuaternion(group.quaternion).multiplyScalar(-1.6));
+            const nW = tmp.copy(p.hit).applyQuaternion(group.quaternion), imp = vA.copy(camera.getWorldDirection(vC)).transformDirection(new THREE.Matrix4().copy(boxG.matrixWorld).invert()).multiplyScalar(1.6);
+            BV.addScaledVector(nW, -1.6); W8.add(vB.copy(nW).multiplyScalar(R).cross(imp).multiplyScalar(2.5 / R)); // off-center poke = spin
           }
           ptrs.delete(e.pointerId); if (!ptrs.size) cv.style.cursor = "grab";
         };
@@ -261,7 +262,7 @@ window.TOOLS = [
           for (const p of touching) {
             const hw = tmp.copy(p.hit).multiplyScalar(R).applyQuaternion(group.quaternion).add(B); // where the finger holds the ball now
             const tL = toLocal(p.target.clone());
-            if (p.mode === "drag") { F.addScaledVector(tmp2.copy(tL).sub(hw), (22 / (str * Math.sqrt(visc))) * sq + 40 * hard); }          // grab pulls the whole ball
+            if (p.mode === "drag") { const pull = tmp2.copy(tL).sub(hw).multiplyScalar((22 / (str * Math.sqrt(visc))) * sq + 40 * hard); F.add(pull); W8.add(vA.copy(hw).sub(B).cross(pull).multiplyScalar(dt * 2.5 / (R * R))); } // pulling off-center twists it          // grab pulls the whole ball
             else { const depth = Math.min(1, 0.2 + (last - p.t0) / 1100); F.addScaledVector(tmp2.copy(p.hit).applyQuaternion(group.quaternion), -10 * depth); } // press pushes it into the floor/walls
             // local stretch: what the body can't keep up with, the goo makes up for (with resistance)
             p.off.copy(tL).sub(hw); const m = p.off.length(), mx = R * (0.5 + 0.75 * str); if (m > mx) p.off.multiplyScalar(mx / m);
@@ -274,12 +275,19 @@ window.TOOLS = [
             if (pen > 0) { const vn = BV.dot(W.n); F.addScaledVector(W.n, -(pen * (260 + 1400 * hard) + vn * 9 * (1 - 0.85 * hard))); if (W.n.dot(gDir) > 0.6) onFloor = true; }
           }
           BV.addScaledVector(F, dt); BV.multiplyScalar(grabbed ? 0.9 : 0.995);
-          if (onFloor && !grabbed) { const fr = touching.length ? 0.8 : 0.985, vn = BV.dot(gDir); BV.addScaledVector(gDir, -vn).multiplyScalar(fr).addScaledVector(gDir, vn); } // pressed = held in place by friction
+          W8.multiplyScalar(grabbed ? 0.96 : 0.997); if (W8.length() > 25) W8.setLength(25);
+          for (const W of walls) { // friction where the ball touches a wall: slipping turns spin into rolling and back
+            if (B.dot(W.n) + R - W.d <= 0) continue;
+            const rc = vA.copy(W.n).multiplyScalar(R), slip = vB.copy(BV).add(vC.copy(W8).cross(rc)); slip.addScaledVector(W.n, -slip.dot(W.n));
+            const mu = touching.length && !grabbed ? 0.5 : 0.12, f = slip.multiplyScalar(-mu);
+            BV.add(f); W8.add(vC.copy(rc).cross(f).multiplyScalar(2.5 / (R * R)));
+          }
+          if (onFloor && !grabbed) { const fr = touching.length ? 0.8 : 0.995, vn = BV.dot(gDir); BV.addScaledVector(gDir, -vn).multiplyScalar(fr).addScaledVector(gDir, vn); W8.multiplyScalar(touching.length ? 0.85 : 0.995); } // pressed = held in place
           B.addScaledVector(BV, dt);
           B.x = Math.max(BOX.x0 + R * 0.5, Math.min(BOX.x1 - R * 0.5, B.x)); B.y = Math.max(BOX.y0 + R * 0.5, Math.min(BOX.y1 - R * 0.5, B.y)); B.z = Math.max(BOX.z0 + R * 0.5, Math.min(BOX.z1 - R * 0.5, B.z));
           group.position.copy(B);
-          // rolling: spin with ground speed
-          if (onFloor && !grabbed) { const vt = tmp2.copy(BV).addScaledVector(gDir, -BV.dot(gDir)), sp = vt.length(); if (sp > 0.01) group.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(tmp.copy(gDir).negate().cross(vt).normalize(), sp * dt / R)); }
+          // turn the ball by its spin
+          { const w = W8.length(); if (w > 1e-4) group.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(vA.copy(W8).divideScalar(w), w * dt)); }
           group.updateMatrixWorld();
           qInv.copy(group.quaternion).invert();
           // slump: resting goo slowly sags and spreads; picking it up lets it round out again
@@ -324,7 +332,7 @@ window.TOOLS = [
             posA.array[i3] = px; posA.array[i3 + 1] = py; posA.array[i3 + 2] = pz;
           }
           posA.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
-          if (matId === "force") { texHex.offset.y = (t * 0.05) % 1; mat.emissiveIntensity = 1.4 + Math.sin(t * 3) * 0.3; }
+          if (matId === "force") { texHex.offset.y = (t * 0.05) % 1; mat.emissiveIntensity = 1.15 + Math.sin(t * 3) * 0.25; }
           renderer.render(scene, camera);
         }
         cv._ball = () => { const v = boxG.localToWorld(B.clone()).project(camera), r = cv.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
