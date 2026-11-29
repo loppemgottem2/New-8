@@ -99,77 +99,115 @@ window.TOOLS = [
     }
   },
   {
-    id: "squish", name: "Stress Ball", blurb: "Squeeze, poke and fling the stress away.", color: "#22d3ee",
-    icon: S('<circle cx="12" cy="12" r="9"/><circle cx="9" cy="9" r="1" fill="currentColor"/><circle cx="14.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="13" r="1" fill="currentColor"/><circle cx="8" cy="14.5" r="1" fill="currentColor"/><circle cx="15.5" cy="14" r="1" fill="currentColor"/>'),
+    id: "squish", name: "Stress Ball", blurb: "Squeeze, poke and stretch the gooey ball.", color: "#22d3ee",
+    icon: S('<path d="M12 3c5 0 9 3.6 9 8.6 0 5-4 9.4-9 9.4s-9-4.4-9-9.4C3 6.6 7 3 12 3z"/><path d="M8 8.5c1-1.2 2.4-1.8 3.8-1.8" />'),
     render(el) {
-      el.innerHTML = `<canvas id="sq" style="width:100%;aspect-ratio:1;display:block;touch-action:none;cursor:pointer;border-radius:16px;background:rgba(255,255,255,.02)"></canvas>
-        <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Tap = pop · Hold = pull in (let go to explode) · Swipe = fling</p>
+      el.innerHTML = `<canvas id="sq" style="width:100%;aspect-ratio:1;display:block;touch-action:none;cursor:grab;border-radius:16px"></canvas>
+        <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Press = dent · Hold = squeeze harder · Drag = stretch · Tap = jiggle</p>
         <label>Color</label><div id="sqCol" style="display:flex;gap:8px;flex-wrap:wrap"></div>
-        <div class="row"><div><label>Intensity</label><input type="range" id="sqInt" min="0.3" max="3" step="0.1" value="1.2" style="padding:0"></div>
-        <div><label>Particle shape</label><div id="sqShape" style="display:flex;gap:6px"></div></div></div>`;
+        <label>Squishiness</label><input type="range" id="sqSoft" min="0.3" max="1.7" step="0.05" value="1" style="padding:0">`;
       const cv = el.querySelector("#sq"), g = cv.getContext("2d");
-      const COLS = [["rainbow", "conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"], [190, "#22d3ee"], [320, "#f472b6"], [260, "#a78bfa"], [140, "#34d399"], [40, "#fbbf24"], [0, "#f87171"]];
-      const SHAPES = ["●", "■", "▲", "✦"];
-      let hue = store.get("sq-hue") || "rainbow", shape = +(store.get("sq-shape") || 0);
-      const sw = (sel, i) => `width:34px;height:34px;border-radius:10px;cursor:pointer;border:2px solid ${sel ? "#fff" : "transparent"};`;
+      const COLS = [[330, 85], [190, 80], [265, 70], [145, 60], [40, 92], [0, 80], [210, 15]];
+      let col = JSON.parse(store.get("sq-col") || "[330,85]");
       function ui() {
-        el.querySelector("#sqCol").innerHTML = COLS.map(([h, c]) => `<button data-h="${h}" aria-label="color" style="all:unset;${sw(String(h) === String(hue))}background:${c}"></button>`).join("");
-        el.querySelector("#sqShape").innerHTML = SHAPES.map((s, i) => `<button data-s="${i}" style="all:unset;${sw(i === shape)}display:grid;place-items:center;background:rgba(255,255,255,.06)">${s}</button>`).join("");
+        el.querySelector("#sqCol").innerHTML = COLS.map(c => `<button data-c="${c}" aria-label="color" style="all:unset;cursor:pointer;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,hsl(${c[0]},${c[1]}%,78%),hsl(${c[0]},${c[1]}%,45%));border:2px solid ${c + "" === col + "" ? "#fff" : "transparent"}"></button>`).join("");
       }
-      el.querySelector("#sqCol").onclick = e => { const b = e.target.closest("button"); if (b) { hue = b.dataset.h; store.set("sq-hue", hue); ui(); } };
-      el.querySelector("#sqShape").onclick = e => { const b = e.target.closest("button"); if (b) { shape = +b.dataset.s; store.set("sq-shape", shape); ui(); } };
+      el.querySelector("#sqCol").onclick = e => { const b = e.target.closest("button"); if (b) { col = b.dataset.c.split(",").map(Number); store.set("sq-col", JSON.stringify(col)); ui(); } };
       ui();
 
-      let W = 0, R = 0, d = 1, P = [];
+      const N = 72; let W = 0, d = 1, R = 0, C = { x: 0, y: 0, vx: 0, vy: 0 }, pts = [];
       function size() {
-        d = Math.min(2, devicePixelRatio || 1); W = cv.width = cv.height = cv.clientWidth * d; R = W * 0.36;
-        const N = 700, ga = Math.PI * (3 - Math.sqrt(5));
-        P = Array.from({ length: N }, (_, i) => { const r = R * Math.sqrt((i + .5) / N), a = i * ga, hx = W / 2 + r * Math.cos(a), hy = W / 2 + r * Math.sin(a);
-          return { hx, hy, x: hx, y: hy, vx: 0, vy: 0, s: (1.2 + Math.random() * 1.6) * d }; });
+        d = Math.min(2, devicePixelRatio || 1); W = cv.width = cv.height = cv.clientWidth * d; R = W * 0.3;
+        C = { x: W / 2, y: W / 2, vx: 0, vy: 0 };
+        pts = Array.from({ length: N }, (_, i) => { const a = i / N * Math.PI * 2; return { a, x: W / 2 + Math.cos(a) * R, y: W / 2 + Math.sin(a) * R, vx: 0, vy: 0 }; });
       }
-      size();
-      const ptr = { down: false, x: 0, y: 0, vx: 0, vy: 0, t0: 0, moved: 0 };
+      // pointer state
+      const P = { down: false, x: 0, y: 0, sx: 0, sy: 0, t0: 0, moved: 0, mode: null, dent: 0, grabW: [] };
       const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * W / r.height]; };
-      function impulse(x, y, power, radius) {
-        for (const p of P) { const dx = p.x - x, dy = p.y - y, dist = Math.hypot(dx, dy) || 1; if (dist < radius) { const f = (1 - dist / radius) * power; p.vx += dx / dist * f; p.vy += dy / dist * f; } }
-      }
-      cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); Object.assign(ptr, { down: true, x, y, vx: 0, vy: 0, t0: performance.now(), moved: 0 }); };
-      cv.onpointermove = e => { if (!ptr.down) return; const [x, y] = pos(e); ptr.vx = x - ptr.x; ptr.vy = y - ptr.y; ptr.moved += Math.hypot(ptr.vx, ptr.vy); ptr.x = x; ptr.y = y; };
+      cv.onpointerdown = e => {
+        cv.setPointerCapture(e.pointerId); const [x, y] = pos(e);
+        Object.assign(P, { down: true, x, y, sx: x, sy: y, t0: performance.now(), moved: 0, mode: "press" });
+        P.grabW = pts.map(p => Math.max(0, 1 - Math.hypot(p.x - x, p.y - y) / (R * 1.1)) ** 2); cv.style.cursor = "grabbing";
+      };
+      cv.onpointermove = e => { if (!P.down) return; const [x, y] = pos(e); P.moved += Math.hypot(x - P.x, y - P.y); P.x = x; P.y = y; if (P.moved > 14 * d) P.mode = "drag"; };
       cv.onpointerup = cv.onpointercancel = () => {
-        if (!ptr.down) return; ptr.down = false;
-        const held = performance.now() - ptr.t0, I = +el.querySelector("#sqInt").value;
-        if (ptr.moved < 12 * d) impulse(ptr.x, ptr.y, (held < 250 ? 14 : Math.min(60, 10 + held / 40)) * d * I, held < 250 ? R * 0.9 : R * 2.2);
+        if (!P.down) return; const held = performance.now() - P.t0;
+        if (P.mode === "press" && held < 220) { // tap = jiggle
+          const ph = Math.atan2(P.y - C.y, P.x - C.x);
+          pts.forEach(p => { const k = Math.cos(p.a - ph) * 0.6 + Math.cos(2 * (p.a - ph)) * 0.5; p.vx -= Math.cos(p.a) * k * 9 * d; p.vy -= Math.sin(p.a) * k * 9 * d; });
+        }
+        P.down = false; P.mode = null; cv.style.cursor = "grab";
       };
 
       let raf;
       (function loop() {
         raf = requestAnimationFrame(loop);
-        if (cv.clientWidth * d !== W) size();
-        const I = +el.querySelector("#sqInt").value;
-        if (ptr.down) {
-          const held = performance.now() - ptr.t0, speed = Math.hypot(ptr.vx, ptr.vy);
-          for (const p of P) {
-            const dx = ptr.x - p.x, dy = ptr.y - p.y, dist = Math.hypot(dx, dy) || 1;
-            if (speed > 2 * d && dist < R * 0.6) { const f = (1 - dist / (R * 0.6)) * 0.35 * I; p.vx += ptr.vx * f; p.vy += ptr.vy * f; } // swipe = fling
-            else if (speed <= 2 * d && dist < R * 1.6) { const f = Math.min(1.2, held / 900) * 0.9 * I * d / Math.max(dist / (20 * d), 1); p.vx += dx / dist * f - dy / dist * f * 0.5; p.vy += dy / dist * f + dx / dist * f * 0.5; } // hold = swirl in
-          }
-          ptr.vx *= 0.6; ptr.vy *= 0.6;
-        }
+        if (cv.clientWidth * d !== W) size(); if (!W) return;
+        const soft = +el.querySelector("#sqSoft").value, k = 0.07 / soft, damp = 0.86 + 0.06 * Math.min(1, soft);
+        const held = P.down ? performance.now() - P.t0 : 0;
+        const inside = Math.hypot(P.sx - C.x, P.sy - C.y) / R;
+        // dent depth eases toward target while pressing
+        const dentTarget = P.down && P.mode === "press" ? Math.min(1, 0.35 + held / 900) * Math.min(1.4, soft) : 0;
+        P.dent += (dentTarget - P.dent) * 0.18;
+        // centre springs home (and follows a stretch a little)
+        let cx = W / 2, cy = W / 2;
+        if (P.mode === "drag") { cx += (P.x - P.sx) * 0.25; cy += (P.y - P.sy) * 0.25; }
+        C.vx = (C.vx + (cx - C.x) * 0.08) * 0.85; C.vy = (C.vy + (cy - C.y) * 0.08) * 0.85; C.x += C.vx; C.y += C.vy;
+        const dentAng = Math.atan2(P.sy - C.y, P.sx - C.x);
+        pts.forEach((p, i) => {
+          // rest shape: circle, bulging out when squeezed (volume is conserved) and pushed in near an edge press
+          let r = R * (1 + P.dent * 0.07);
+          if (P.dent > 0.01 && inside > 0.45) { const da = Math.cos(p.a - dentAng); if (da > 0) r -= R * P.dent * 0.32 * Math.pow(da, 6) * Math.min(1, (inside - 0.45) * 2.5); }
+          let tx = C.x + Math.cos(p.a) * r, ty = C.y + Math.sin(p.a) * r;
+          if (P.mode === "drag") { const w = P.grabW[i]; let ox = P.x - P.sx, oy = P.y - P.sy; const m = Math.hypot(ox, oy), mx = R * 1.6; if (m > mx) { ox *= mx / m; oy *= mx / m; } tx += ox * w * 1.1; ty += oy * w * 1.1; }
+          const a = pts[(i + N - 1) % N], b = pts[(i + 1) % N];
+          p.vx += (tx - p.x) * k + ((a.x + b.x) / 2 - p.x) * 0.25;
+          p.vy += (ty - p.y) * k + ((a.y + b.y) / 2 - p.y) * 0.25;
+          p.vx *= damp; p.vy *= damp;
+        });
+        pts.forEach(p => { p.x += p.vx; p.y += p.vy; });
+
+        // ---- draw ----
         g.clearRect(0, 0, W, W);
-        for (const p of P) {
-          p.vx += (p.hx - p.x) * 0.02; p.vy += (p.hy - p.y) * 0.02; p.vx *= 0.9; p.vy *= 0.9; p.x += p.vx; p.y += p.vy;
-          const sp = Math.min(1, Math.hypot(p.vx, p.vy) / (8 * d));
-          const h = hue === "rainbow" ? (Math.atan2(p.hy - W / 2, p.hx - W / 2) * 57.3 + 360 + performance.now() / 30) % 360 : +hue;
-          g.fillStyle = `hsl(${h},90%,${55 + sp * 40}%)`;
-          const s = p.s * (1 + sp * 1.5);
-          if (shape === 0) { g.beginPath(); g.arc(p.x, p.y, s, 0, 6.28); g.fill(); }
-          else if (shape === 1) g.fillRect(p.x - s, p.y - s, s * 2, s * 2);
-          else if (shape === 2) { g.beginPath(); g.moveTo(p.x, p.y - s * 1.3); g.lineTo(p.x + s * 1.2, p.y + s); g.lineTo(p.x - s * 1.2, p.y + s); g.fill(); }
-          else { g.beginPath(); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, r = k % 2 ? s * .45 : s * 1.6; g.lineTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r); } g.fill(); }
+        const [h, s] = col;
+        let minY = 1e9, maxY = -1e9, minX = 1e9, maxX = -1e9;
+        pts.forEach(p => { minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); });
+        // shadow
+        const sw = (maxX - minX) / 2;
+        const sh = g.createRadialGradient(C.x, W * 0.86, 0, C.x, W * 0.86, sw * 1.1);
+        sh.addColorStop(0, "rgba(0,0,0,.45)"); sh.addColorStop(1, "rgba(0,0,0,0)");
+        g.save(); g.translate(C.x, W * 0.86); g.scale(1, 0.22); g.translate(-C.x, -W * 0.86);
+        g.fillStyle = sh; g.beginPath(); g.arc(C.x, W * 0.86, sw * 1.1, 0, 7); g.fill(); g.restore();
+        // body path (smooth curve through midpoints)
+        const path = new Path2D();
+        for (let i = 0; i <= N; i++) {
+          const p = pts[i % N], q = pts[(i + 1) % N], mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
+          i === 0 ? path.moveTo(mx, my) : path.quadraticCurveTo(p.x, p.y, mx, my);
         }
+        const body = g.createRadialGradient(C.x - R * 0.35, C.y - R * 0.4, R * 0.1, C.x, C.y, R * 1.25);
+        body.addColorStop(0, `hsl(${h},${s}%,80%)`); body.addColorStop(0.45, `hsl(${h},${s}%,60%)`); body.addColorStop(1, `hsl(${h},${s}%,30%)`);
+        g.fillStyle = body; g.fill(path);
+        g.save(); g.clip(path);
+        // rim light (subsurface glow)
+        g.strokeStyle = `hsla(${h},${s}%,85%,.35)`; g.lineWidth = R * 0.08; g.stroke(path);
+        // dent: dark pit with a bright lip on the side facing the light
+        if (P.dent > 0.02) {
+          const dr = R * (0.28 + P.dent * 0.3), px = P.sx + (C.x - W / 2) * 0.5, py = P.sy + (C.y - W / 2) * 0.5;
+          const pit = g.createRadialGradient(px + dr * 0.15, py + dr * 0.2, 0, px, py, dr);
+          pit.addColorStop(0, `hsla(${h},${s}%,18%,${0.55 * P.dent})`); pit.addColorStop(0.6, `hsla(${h},${s}%,25%,${0.25 * P.dent})`); pit.addColorStop(1, `hsla(${h},${s}%,40%,0)`);
+          g.fillStyle = pit; g.beginPath(); g.arc(px, py, dr, 0, 7); g.fill();
+          const lip = g.createRadialGradient(px + dr * 0.35, py + dr * 0.45, dr * 0.5, px, py, dr * 1.25);
+          lip.addColorStop(0, `hsla(${h},${s}%,90%,0)`); lip.addColorStop(0.75, `hsla(${h},${s}%,90%,${0.28 * P.dent})`); lip.addColorStop(1, `hsla(${h},${s}%,90%,0)`);
+          g.fillStyle = lip; g.beginPath(); g.arc(px, py, dr * 1.25, 0, 7); g.fill();
+        }
+        // glossy highlight follows the shape's top-left
+        const hx = C.x - (C.x - minX) * 0.42, hy = C.y - (C.y - minY) * 0.5;
+        const gl = g.createRadialGradient(hx, hy, 0, hx, hy, R * 0.45);
+        gl.addColorStop(0, "rgba(255,255,255,.75)"); gl.addColorStop(0.35, "rgba(255,255,255,.25)"); gl.addColorStop(1, "rgba(255,255,255,0)");
+        g.fillStyle = gl; g.beginPath(); g.ellipse(hx, hy, R * 0.45, R * 0.3, -0.6, 0, 7); g.fill();
+        g.restore();
       })();
-      const rs = () => size(); addEventListener("resize", rs);
-      return () => { cancelAnimationFrame(raf); removeEventListener("resize", rs); };
+      return () => cancelAnimationFrame(raf);
     }
   }
 ];
