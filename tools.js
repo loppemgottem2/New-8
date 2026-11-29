@@ -184,7 +184,7 @@ window.TOOLS = [
           for (let row = -1; row * dy < h + s; row++) for (let col = -1; col * dx < w + dx; col++) { const cx = col * dx + (row % 2 ? dx / 2 : 0), cy = row * dy;
             g.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 3 * k + Math.PI / 6; g.lineTo(cx + Math.cos(a) * s * 0.92, cy + Math.sin(a) * s * 0.92); } g.closePath(); g.stroke(); } });
         texHex.wrapS = texHex.wrapT = THREE.RepeatWrapping;
-        const texFacets = canvasTex(256, 128, (g, w, h) => { // random flat facets as a normal map = cut-crystal look
+        const texFacets = canvasTex(384, 192, (g, w, h) => { // random flat facets as a normal map = cut-crystal look
           const pts = Array.from({ length: 60 }, () => [Math.random() * w, Math.random() * h, 128 + (Math.random() - 0.5) * 150, 128 + (Math.random() - 0.5) * 150]);
           const img = g.createImageData(w, h);
           for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let best = 1e9, bp; for (const p of pts) { let ddx = Math.abs(x - p[0]); ddx = Math.min(ddx, w - ddx); const d = ddx * ddx + (y - p[1]) ** 2; if (d < best) { best = d; bp = p; } }
@@ -194,16 +194,22 @@ window.TOOLS = [
           goo: () => new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setHSL(330 / 360, 0.85, 0.5), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, sheen: 0.9, sheenColor: new THREE.Color().setHSL(330 / 360, 0.6, 0.8), sheenRoughness: 0.3, envMapIntensity: 1.3, ior: 1.45, specularIntensity: 1 }),
           // clear glass: nothing but reflections and a bright rim are added on top of whatever is behind it
           glass: () => new THREE.MeshPhysicalMaterial({ color: 0x0a1018, roughness: 0.02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.01, ior: 1.5, specularIntensity: 1, envMapIntensity: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
-          force: () => new THREE.MeshPhysicalMaterial({ color: 0x000000, emissive: 0x22d3ee, emissiveMap: texHex, emissiveIntensity: 1.3, transparent: true, opacity: 0.22, roughness: 0.2, metalness: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+          force: () => new THREE.MeshPhysicalMaterial({ color: 0x000000, emissive: 0x22d3ee, emissiveMap: texHex, emissiveIntensity: 3.2, transparent: true, opacity: 0.25, roughness: 0.2, metalness: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
           beach: () => new THREE.MeshPhysicalMaterial({ map: texBeach, roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.15, sheen: 0.3 }),
           metal: () => new THREE.MeshPhysicalMaterial({ color: 0xe8ebf0, metalness: 1, roughness: 0.18, clearcoat: 0.3, envMapIntensity: 2.6 }),
-          amethyst: () => new THREE.MeshPhysicalMaterial({ color: 0xc4a5ff, normalMap: texFacets, normalScale: new THREE.Vector2(1.2, 1.2), transmission: 0.82, thickness: 0.9, roughness: 0.04, ior: 2.0, iridescence: 0.7, iridescenceIOR: 1.6, clearcoat: 1, clearcoatRoughness: 0.02, attenuationColor: new THREE.Color(0x7c3aed), attenuationDistance: 2.2, envMapIntensity: 1.6, specularIntensity: 1 })
+          amethyst: () => new THREE.MeshPhysicalMaterial({ color: 0x1c0738, emissive: 0x2a0a55, emissiveIntensity: 0.25, normalMap: texFacets, normalScale: new THREE.Vector2(1.4, 1.4), roughness: 0.03, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.02, clearcoatNormalMap: texFacets, clearcoatNormalScale: new THREE.Vector2(1.4, 1.4), iridescence: 0.8, iridescenceIOR: 1.6, specularIntensity: 1, specularColor: new THREE.Color(0xd8b4fe), envMapIntensity: 1.5, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending })
         };
         let mat = MAT.goo();
         const ball = new THREE.Mesh(geo, mat); ball.castShadow = true;
-        setMaterial = () => { const old = mat; mat = (MAT[matId] || MAT.goo)(); ball.material = mat; ball.castShadow = matId !== "force"; old.dispose(); };
-        setMaterial();
         const group = new THREE.Group(); group.add(ball); boxG.add(group);
+        const SHADOW = { goo: 1, beach: 1, metal: 1, amethyst: 0.4, force: 0.15, glass: 0 }; // see-through balls cast lighter (or no) shadows
+        const glowTex = canvasTex(128, 128, (g) => { const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, "rgba(120,230,255,1)"); gr.addColorStop(0.35, "rgba(34,211,238,.45)"); gr.addColorStop(1, "rgba(34,211,238,0)"); g.fillStyle = gr; g.fillRect(0, 0, 128, 128); });
+        const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0.9 })); halo.scale.set(R * 4.2, R * 4.2, 1); halo.visible = false; group.add(halo);
+        const pool = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, side: THREE.DoubleSide })); pool.visible = false; boxG.add(pool);
+        const blueLight = new THREE.PointLight(0x22d3ee, 0, 6, 1.5); group.add(blueLight);
+        setMaterial = () => { const old = mat; mat = (MAT[matId] || MAT.goo)(); ball.material = mat; const sh = SHADOW[matId] ?? 1; ball.castShadow = sh > 0; shell.material.opacity = 0.45 * sh;
+          const glow = matId === "force"; halo.visible = pool.visible = glow; blueLight.intensity = glow ? 6 : 0; old.dispose(); };
+        setMaterial();
         const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 24), new THREE.MeshBasicMaterial({ visible: false })); group.add(hitSphere);
 
         // body physics: the ball falls, rolls and bumps the walls of the box
@@ -333,12 +339,17 @@ window.TOOLS = [
             posA.array[i3] = px; posA.array[i3 + 1] = py; posA.array[i3 + 2] = pz;
           }
           posA.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
-          if (matId === "force") { texHex.offset.y = (t * 0.05) % 1; mat.emissiveIntensity = 1.15 + Math.sin(t * 3) * 0.25; }
+          if (matId === "force") {
+            let fw = walls[0]; for (const W of walls) if (W.n.dot(gDir) > fw.n.dot(gDir)) fw = W;
+            const gap = Math.max(0, fw.d - B.dot(fw.n) - R), sz = R * (3.4 + gap * 1.2);
+            pool.position.copy(B).addScaledVector(fw.n, fw.d - B.dot(fw.n) - 0.02); pool.lookAt(vA.copy(pool.position).sub(fw.n).applyMatrix4(boxG.matrixWorld)); pool.scale.set(sz, sz, 1);
+            pool.material.opacity = Math.max(0.15, 0.95 - gap * 0.35) * (0.85 + Math.sin(t * 3) * 0.15);
+            texHex.offset.y = (t * 0.05) % 1; mat.emissiveIntensity = 3 + Math.sin(t * 3) * 0.6; }
           renderer.render(scene, camera);
         }
         cv._ball = () => { const v = boxG.localToWorld(B.clone()).project(camera), r = cv.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
         frame();
-        cleanup = () => { cancelAnimationFrame(raf); geo.dispose(); mat.dispose(); [texBeach, texBubbles, texHex, texFacets].forEach(x => x.dispose()); env.dispose(); pmrem.dispose(); renderer.dispose(); };
+        cleanup = () => { cancelAnimationFrame(raf); geo.dispose(); mat.dispose(); [texBeach, texBubbles, texHex, texFacets, glowTex].forEach(x => x.dispose()); env.dispose(); pmrem.dispose(); renderer.dispose(); };
       })();
       return () => { stop = true; cleanup(); };
     }
