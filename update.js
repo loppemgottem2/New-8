@@ -2,7 +2,7 @@
 // browser's cached copies of the site files with fresh ones from the server.
 // If anything changed, refresh the cache and reload so you always get the newest version.
 (() => {
-  const FILES = [location.pathname, "space.css", "space.js", "tools.js", "ads.js", "config.js", "update.js"];
+  const FILES = [location.pathname, "space.css", "space.js", "tools.js", "ads.js", "config.js", (document.currentScript && document.currentScript.getAttribute("src")) || "update.js"];
   const root = document.documentElement;
   const reveal = () => root.classList.remove("checking");
   setTimeout(reveal, 2500); // never keep the page hidden for long, even on slow connections
