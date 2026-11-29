@@ -104,7 +104,7 @@ window.TOOLS = [
     render(el) {
       el.innerHTML = `<div style="position:relative"><canvas id="sq" style="width:100%;aspect-ratio:1;display:block;touch-action:none;cursor:grab;border-radius:16px"></canvas>
         <div id="sqMsg" class="muted" style="position:absolute;inset:0;display:grid;place-items:center">Loading 3D…</div></div>
-        <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Press = dent · Hold = squeeze · Drag the ball = stretch · Tap = jiggle · Drag the background = spin</p>
+        <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Touch = dent · Hold = squeeze deeper · Drag = pull · Multi-finger works · Drag the background = spin</p>
         <label>Color</label><div id="sqCol" style="display:flex;gap:8px;flex-wrap:wrap"></div>
         <label>Squishiness</label><input type="range" id="sqSoft" min="0.4" max="1.8" step="0.05" value="1" style="padding:0">`;
       const COLS = [[330, 85], [190, 80], [265, 70], [145, 60], [40, 92], [0, 80], [210, 15]];
@@ -131,7 +131,7 @@ window.TOOLS = [
 
         const R = 1.35, geo = new THREE.SphereGeometry(R, 160, 120), posA = geo.attributes.position, n = posA.count;
         const rest = Float32Array.from(posA.array), D = new Float32Array(n * 3), V = new Float32Array(n * 3), T = new Float32Array(n * 3);
-        const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.25, sheen: 0.6, sheenRoughness: 0.5, envMapIntensity: 0.9 });
+        const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.3, clearcoat: 1, clearcoatRoughness: 0.08, sheen: 0.8, sheenRoughness: 0.35, envMapIntensity: 1.1 });
         setColor = () => { mat.color.setHSL(col[0] / 360, col[1] / 100, 0.5); mat.sheenColor.setHSL(col[0] / 360, 0.6, 0.8); };
         setColor();
         const ball = new THREE.Mesh(geo, mat), group = new THREE.Group(); group.add(ball); scene.add(group);
@@ -144,72 +144,65 @@ window.TOOLS = [
         group.rotation.set(0.25, -0.4, 0);
 
         const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tmp = new THREE.Vector3();
-        const P = { down: false, mode: null, t0: 0, sx: 0, sy: 0, lx: 0, ly: 0, moved: 0, hit: new THREE.Vector3(), hitW: new THREE.Vector3(), plane: new THREE.Plane(), off: new THREE.Vector3(), depth: 0 };
-        let spinX = 0, spinY = 0.003;
+        const ptrs = new Map(); // every finger / mouse button touching the canvas
+        let spinX = 0, spinY = 0.003, jig = 0;
         const setNdc = e => { const r = cv.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); };
         cv.onpointerdown = e => {
-          cv.setPointerCapture(e.pointerId); setNdc(e); ray.setFromCamera(ndc, camera);
+          try { cv.setPointerCapture(e.pointerId); } catch {} setNdc(e); ray.setFromCamera(ndc, camera);
           const h = ray.intersectObject(hitSphere)[0];
-          Object.assign(P, { down: true, t0: performance.now(), sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0 });
-          if (h) { P.mode = "press"; P.hitW.copy(h.point); P.hit.copy(group.worldToLocal(h.point.clone())).normalize(); P.plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(tmp).negate(), h.point); }
-          else P.mode = "spin";
-          cv.style.cursor = "grabbing";
+          const p = { mode: h ? "press" : "spin", t0: performance.now(), lx: e.clientX, ly: e.clientY, moved: 0, hit: new THREE.Vector3(), hitW: new THREE.Vector3(), plane: new THREE.Plane(), off: new THREE.Vector3() };
+          if (h) { p.hitW.copy(h.point); p.hit.copy(group.worldToLocal(h.point.clone())).normalize(); p.plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(tmp).negate(), h.point); }
+          ptrs.set(e.pointerId, p); cv.style.cursor = "grabbing";
         };
         cv.onpointermove = e => {
-          if (!P.down) return;
-          const dx = e.clientX - P.lx, dy = e.clientY - P.ly; P.lx = e.clientX; P.ly = e.clientY; P.moved += Math.hypot(dx, dy);
-          if (P.mode === "spin") { spinY = dx * 0.01; spinX = dy * 0.01; return; }
-          if (P.moved > 10) P.mode = "drag";
-          if (P.mode === "drag") {
+          const p = ptrs.get(e.pointerId); if (!p) return;
+          const dx = e.clientX - p.lx, dy = e.clientY - p.ly; p.lx = e.clientX; p.ly = e.clientY; p.moved += Math.hypot(dx, dy);
+          if (p.mode === "spin") { spinY = dx * 0.01; spinX = dy * 0.01; return; }
+          if (p.moved > 10) p.mode = "drag";
+          if (p.mode === "drag") {
             setNdc(e); ray.setFromCamera(ndc, camera);
-            if (ray.ray.intersectPlane(P.plane, tmp)) { P.off.copy(tmp).sub(P.hitW); const m = P.off.length(), mx = R * 1.1; if (m > mx) P.off.multiplyScalar(mx / m); P.off.applyQuaternion(group.quaternion.clone().invert()); }
+            if (ray.ray.intersectPlane(p.plane, tmp)) { p.off.copy(tmp).sub(p.hitW); const m = p.off.length(), mx = R * 0.8; if (m > mx) p.off.multiplyScalar(mx / m); p.off.applyQuaternion(group.quaternion.clone().invert()); }
           }
         };
-        cv.onpointerup = cv.onpointercancel = () => {
-          if (!P.down) return;
-          if (P.mode === "press" && performance.now() - P.t0 < 220) { // tap = jiggle
-            for (let i = 0; i < n; i++) { const x = rest[i * 3] / R, y = rest[i * 3 + 1] / R, z = rest[i * 3 + 2] / R, c = x * P.hit.x + y * P.hit.y + z * P.hit.z;
-              const f = (-Math.exp(-(1 - c) * 6) * 0.16 + 0.03) * R; V[i * 3] += x * f; V[i * 3 + 1] += y * f; V[i * 3 + 2] += z * f; }
+        cv.onpointerup = cv.onpointercancel = e => {
+          const p = ptrs.get(e.pointerId); if (!p) return;
+          if (p.mode === "press" && performance.now() - p.t0 < 220) { // tap = a slow, gooey jiggle
+            for (let i = 0; i < n; i++) { const x = rest[i * 3] / R, y = rest[i * 3 + 1] / R, z = rest[i * 3 + 2] / R, c = x * p.hit.x + y * p.hit.y + z * p.hit.z;
+              const f = (-Math.exp(-(1 - c) * 10) * 0.07 + 0.012) * R; V[i * 3] += x * f; V[i * 3 + 1] += y * f; V[i * 3 + 2] += z * f; }
           }
-          P.down = false; P.mode = null; P.off.set(0, 0, 0); cv.style.cursor = "grab";
+          ptrs.delete(e.pointerId); if (!ptrs.size) cv.style.cursor = "grab";
         };
 
-        let raf;
+        let raf; const t0 = performance.now();
         function frame() {
           raf = requestAnimationFrame(frame);
           const w = cv.clientWidth; if (!w) return;
           if (cv.width !== Math.round(w * renderer.getPixelRatio())) { renderer.setSize(w, w, false); camera.aspect = 1; camera.updateProjectionMatrix(); }
-          const soft = +el.querySelector("#sqSoft").value, k = 0.09 / soft, damp = 0.8 + 0.08 * Math.min(1, soft);
-          if (!P.down || P.mode === "spin") { group.rotation.y += spinY; group.rotation.x = Math.max(-1.2, Math.min(1.2, group.rotation.x + spinX)); spinY += (0.003 - spinY) * 0.03; spinX *= 0.92; }
-          const held = P.down ? performance.now() - P.t0 : 0;
-          const tgt = P.down && P.mode === "press" ? Math.min(1, 0.25 + held / 1000) * Math.min(1.5, soft) : 0;
-          P.depth += (tgt - P.depth) * 0.15;
-          const drag = P.mode === "drag", h = P.hit, o = P.off, ol = o.length();
-          let minY = 9;
+          const soft = +el.querySelector("#sqSoft").value, k = 0.045 / soft, damp = 0.86 + 0.04 * Math.min(1, soft); // slow, thick, viscous
+          const touching = [...ptrs.values()].filter(p => p.mode !== "spin"), now = performance.now(), t = (now - t0) / 1000;
+          if (!touching.length) { group.rotation.y += spinY; group.rotation.x = Math.max(-1.2, Math.min(1.2, group.rotation.x + spinX)); spinY += (0.003 - spinY) * 0.03; spinX *= 0.92; }
+          // each finger: a small dent always, deeper when held still, plus a tight pull when dragging
+          const F = touching.map(p => ({ h: p.hit, o: p.off, drag: p.mode === "drag",
+            depth: (p.mode === "press" ? Math.min(1, 0.18 + (now - p.t0) / 1100) : 0.16) * Math.min(1.5, soft) }));
+          const bulge = F.reduce((s, f) => s + f.depth, 0) * 0.05 * R;
           for (let i = 0; i < n; i++) {
             const i3 = i * 3, x = rest[i3] / R, y = rest[i3 + 1] / R, z = rest[i3 + 2] / R;
-            let tx = 0, ty = 0, tz = 0;
-            if (P.depth > 0.001 || drag) {
-              const c = x * h.x + y * h.y + z * h.z;
-              if (P.depth > 0.001) { // dent where pressed, bulge everywhere else (volume is conserved)
-                const dent = Math.exp(-(1 - c) * 10), r = (-dent * 0.42 + (1 - dent) * 0.07) * P.depth * R;
-                const flat = -(Math.max(0, c) ** 2) * 0.1 * P.depth * R; // whole side flattens a little
-                tx = x * (r + flat); ty = y * (r + flat); tz = z * (r + flat);
-              }
-              if (drag) { // stretch toward the finger, thinning slightly
-                const wgt = Math.exp(-(1 - c) * 2.6), thin = -0.12 * (ol / R) * (1 - wgt) * R;
-                tx += o.x * wgt + x * thin; ty += o.y * wgt + y * thin; tz += o.z * wgt + z * thin;
-              }
+            // gentle lumpy ooze so the surface never looks perfectly rigid
+            let r = R * 0.014 * Math.sin(x * 3 + t * 0.7) * Math.sin(y * 3.4 - t * 0.5) * Math.sin(z * 2.8 + t * 0.6) + bulge;
+            let ox = 0, oy = 0, oz = 0;
+            for (const f of F) {
+              const c = x * f.h.x + y * f.h.y + z * f.h.z;
+              r -= Math.exp(-(1 - c) * 16) * 0.42 * f.depth * R;
+              if (f.drag) { const wgt = Math.exp(-(1 - c) * 9); ox += f.o.x * wgt; oy += f.o.y * wgt; oz += f.o.z * wgt; r -= 0.04 * f.o.length() * (1 - wgt); }
             }
-            T[i3] = tx; T[i3 + 1] = ty; T[i3 + 2] = tz;
+            T[i3] = x * r + ox; T[i3 + 1] = y * r + oy; T[i3 + 2] = z * r + oz;
             for (let a = 0; a < 3; a++) { const j = i3 + a; V[j] = (V[j] + (T[j] - D[j]) * k) * damp; D[j] += V[j]; posA.array[j] = rest[j] + D[j]; }
           }
           posA.needsUpdate = true; geo.computeVertexNormals();
-          // shadow follows the lowest point of the ball
-          const box = new THREE.Box3().setFromObject(ball); minY = box.min.y;
+          const box = new THREE.Box3().setFromObject(ball);
           shadow.position.set((box.min.x + box.max.x) / 2, -R - 0.08, (box.min.z + box.max.z) / 2);
           const sw = (box.max.x - box.min.x) * 1.25; shadow.scale.set(sw, sw * 0.9, 1);
-          shadow.material.opacity = Math.max(0.25, 1 - (minY + R) * 1.5);
+          shadow.material.opacity = Math.max(0.25, 1 - (box.min.y + R) * 1.5);
           renderer.render(scene, camera);
         }
         frame();
