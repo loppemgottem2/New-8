@@ -113,7 +113,7 @@ window.TOOLS = [
         </div>`;
       const MATS = [ // swatch preview, name
         ["goo", "Goo", "radial-gradient(circle at 35% 30%,#ffd1ea,#ec4899 55%,#831843)"],
-        ["glass", "Glass", "radial-gradient(circle at 35% 30%,#fff,rgba(200,230,255,.35) 50%,rgba(120,160,200,.5))"],
+        ["glass", "Glass", "radial-gradient(circle at 35% 30%,#fff 0 12%,rgba(255,255,255,.05) 30%,rgba(255,255,255,.05) 70%,rgba(220,235,255,.7))"],
         ["force", "Forcefield", "radial-gradient(circle,rgba(34,211,238,.1) 40%,#22d3ee 70%,rgba(34,211,238,.2))"],
         ["beach", "Beach ball", "conic-gradient(#ef4444 0 60deg,#fff 0 120deg,#3b82f6 0 180deg,#fff 0 240deg,#facc15 0 300deg,#fff 0)"],
         ["metal", "Metal", "radial-gradient(circle at 35% 30%,#fff,#9ca3af 45%,#374151)"],
@@ -192,7 +192,8 @@ window.TOOLS = [
           g.putImageData(img, 0, 0); }, false);
         const MAT = {
           goo: () => new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setHSL(330 / 360, 0.85, 0.5), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, sheen: 0.9, sheenColor: new THREE.Color().setHSL(330 / 360, 0.6, 0.8), sheenRoughness: 0.3, envMapIntensity: 1.3, ior: 1.45, specularIntensity: 1 }),
-          glass: () => new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: texBubbles, transmission: 1, thickness: 0.6, roughness: 0.02, ior: 1.5, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2, attenuationColor: new THREE.Color(0xd8ecff), attenuationDistance: 6 }),
+          // clear glass: nothing but reflections and a bright rim are added on top of whatever is behind it
+          glass: () => new THREE.MeshPhysicalMaterial({ color: 0x0a1018, roughness: 0.02, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.01, ior: 1.5, specularIntensity: 1, envMapIntensity: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }),
           force: () => new THREE.MeshPhysicalMaterial({ color: 0x000000, emissive: 0x22d3ee, emissiveMap: texHex, emissiveIntensity: 1.3, transparent: true, opacity: 0.22, roughness: 0.2, metalness: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
           beach: () => new THREE.MeshPhysicalMaterial({ map: texBeach, roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.15, sheen: 0.3 }),
           metal: () => new THREE.MeshPhysicalMaterial({ color: 0xe8ebf0, metalness: 1, roughness: 0.18, clearcoat: 0.3, envMapIntensity: 2.6 }),
