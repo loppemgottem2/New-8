@@ -106,16 +106,23 @@ window.TOOLS = [
         <div id="sqMsg" class="muted" style="position:absolute;inset:0;display:grid;place-items:center">Loading 3D…</div></div>
         <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Drag the ball = grab &amp; throw · Drag empty space = spin the box · Touch = dent · Hold = squish · Tap = poke</p>
         <div class="sq-ctl">
-          <div><label>Color</label><div id="sqCol" style="display:flex;gap:6px;flex-wrap:wrap"></div></div>
+          <div><label>Material</label><div id="sqCol" style="display:flex;gap:6px;flex-wrap:wrap"></div></div>
           <div><label>Squishiness</label><input type="range" id="sqSoft" min="0" max="1.8" step="0.05" value="1"></div>
           <div><label>Viscosity</label><input type="range" id="sqVisc" min="0.4" max="2" step="0.05" value="1.2"></div>
           <div><label>Stretchiness</label><input type="range" id="sqStr" min="0.3" max="2" step="0.05" value="1"></div>
         </div>`;
-      const COLS = [[330, 85], [190, 80], [265, 70], [145, 60], [40, 92], [0, 80], [210, 15]];
-      let col = JSON.parse(store.get("sq-col") || "[330,85]"), setColor = () => {};
+      const MATS = [ // swatch preview, name
+        ["goo", "Goo", "radial-gradient(circle at 35% 30%,#ffd1ea,#ec4899 55%,#831843)"],
+        ["glass", "Glass", "radial-gradient(circle at 35% 30%,#fff,rgba(200,230,255,.35) 50%,rgba(120,160,200,.5))"],
+        ["jello", "Jello", "radial-gradient(circle at 35% 30%,#ffb4b4,#ef4444 55%,#7f1d1d)"],
+        ["force", "Forcefield", "radial-gradient(circle,rgba(34,211,238,.1) 40%,#22d3ee 70%,rgba(34,211,238,.2))"],
+        ["beach", "Beach ball", "conic-gradient(#ef4444 0 60deg,#fff 0 120deg,#3b82f6 0 180deg,#fff 0 240deg,#facc15 0 300deg,#fff 0)"],
+        ["metal", "Metal", "radial-gradient(circle at 35% 30%,#fff,#9ca3af 45%,#374151)"],
+        ["amethyst", "Amethyst", "conic-gradient(from 30deg,#c4b5fd,#7c3aed,#a78bfa,#4c1d95,#ddd6fe,#6d28d9,#c4b5fd)"]];
+      let matId = store.get("sq-mat") || "goo", setMaterial = () => {};
       const colEl = el.querySelector("#sqCol");
-      const ui = () => colEl.innerHTML = COLS.map(c => `<button data-c="${c}" aria-label="color" style="all:unset;cursor:pointer;width:22px;height:22px;border-radius:50%;background:radial-gradient(circle at 35% 30%,hsl(${c[0]},${c[1]}%,78%),hsl(${c[0]},${c[1]}%,45%));border:2px solid ${c + "" === col + "" ? "#fff" : "transparent"}"></button>`).join("");
-      colEl.onclick = e => { const b = e.target.closest("button"); if (b) { col = b.dataset.c.split(",").map(Number); store.set("sq-col", JSON.stringify(col)); ui(); setColor(); } };
+      const ui = () => colEl.innerHTML = MATS.map(([id, name, bg]) => `<button data-m="${id}" title="${name}" aria-label="${name}" style="all:unset;cursor:pointer;width:22px;height:22px;border-radius:50%;background:${bg};border:2px solid ${id === matId ? "#fff" : "rgba(255,255,255,.15)"}"></button>`).join("");
+      colEl.onclick = e => { const b = e.target.closest("button"); if (b) { matId = b.dataset.m; store.set("sq-mat", matId); ui(); setMaterial(); } };
       ui();
       let stop = false, cleanup = () => {};
       (async () => {
@@ -130,6 +137,7 @@ window.TOOLS = [
         renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
         renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
         const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(36, 1, 0.1, 80);
+        scene.background = new THREE.Color(0x0d0f1c); renderer.setClearColor(0x0d0f1c, 1); // a real backdrop so glass and jello have something to show through
         const pmrem = new THREE.PMREMGenerator(renderer); const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = env;
         const key = new THREE.DirectionalLight(0xffffff, 1.5); key.position.set(-2.5, 6, 3.5); key.castShadow = true;
         key.shadow.mapSize.set(1024, 1024); Object.assign(key.shadow.camera, { left: -6, right: 6, top: 6, bottom: -6, near: 0.5, far: 25 }); key.shadow.radius = 6; key.shadow.bias = -0.0005;
@@ -162,10 +170,39 @@ window.TOOLS = [
 
         const R = 1.15, geo = new THREE.SphereGeometry(R, 150, 110), posA = geo.attributes.position, n = posA.count;
         const rest = Float32Array.from(posA.array), D = new Float32Array(n * 3), V = new Float32Array(n * 3);
-        const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, sheen: 0.9, sheenRoughness: 0.3, envMapIntensity: 1.3, ior: 1.45, specularIntensity: 1 });
-        setColor = () => { mat.color.setHSL(col[0] / 360, col[1] / 100, 0.5); mat.sheenColor.setHSL(col[0] / 360, 0.6, 0.8); };
-        setColor();
+        // ---- materials ----
+        const canvasTex = (w, h, draw, srgb = true) => { const c = document.createElement("canvas"); c.width = w; c.height = h; draw(c.getContext("2d"), w, h); const t = new THREE.CanvasTexture(c); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4; return t; };
+        const texBeach = canvasTex(1024, 512, (g, w, h) => {
+          const cols = ["#ef4444", "#ffffff", "#3b82f6", "#ffffff", "#facc15", "#ffffff"];
+          cols.forEach((c, i) => { g.fillStyle = c; g.fillRect(i * w / 6, 0, w / 6 + 1, h); });
+          g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h * 0.07); g.fillRect(0, h * 0.93, w, h * 0.07);
+        });
+        const texBubbles = canvasTex(1024, 512, (g, w, h) => { g.fillStyle = "#fff"; g.fillRect(0, 0, w, h);
+          for (let i = 0; i < 70; i++) { const x = Math.random() * w, y = h * (0.15 + Math.random() * 0.7), r = 2 + Math.random() * 7; g.strokeStyle = "rgba(150,180,210,.9)"; g.lineWidth = 1.5; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); } });
+        const texHex = canvasTex(1024, 512, (g, w, h) => { g.fillStyle = "#000"; g.fillRect(0, 0, w, h); g.strokeStyle = "#fff"; g.lineWidth = 3;
+          const s = 26, dx = s * Math.sqrt(3), dy = s * 1.5;
+          for (let row = -1; row * dy < h + s; row++) for (let col = -1; col * dx < w + dx; col++) { const cx = col * dx + (row % 2 ? dx / 2 : 0), cy = row * dy;
+            g.beginPath(); for (let k = 0; k < 6; k++) { const a = Math.PI / 3 * k + Math.PI / 6; g.lineTo(cx + Math.cos(a) * s * 0.92, cy + Math.sin(a) * s * 0.92); } g.closePath(); g.stroke(); } });
+        texHex.wrapS = texHex.wrapT = THREE.RepeatWrapping;
+        const texFacets = canvasTex(256, 128, (g, w, h) => { // random flat facets as a normal map = cut-crystal look
+          const pts = Array.from({ length: 60 }, () => [Math.random() * w, Math.random() * h, 128 + (Math.random() - 0.5) * 150, 128 + (Math.random() - 0.5) * 150]);
+          const img = g.createImageData(w, h);
+          for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) { let best = 1e9, bp; for (const p of pts) { let ddx = Math.abs(x - p[0]); ddx = Math.min(ddx, w - ddx); const d = ddx * ddx + (y - p[1]) ** 2; if (d < best) { best = d; bp = p; } }
+            const i = (y * w + x) * 4; img.data[i] = bp[2]; img.data[i + 1] = bp[3]; img.data[i + 2] = 235; img.data[i + 3] = 255; }
+          g.putImageData(img, 0, 0); }, false);
+        const MAT = {
+          goo: () => new THREE.MeshPhysicalMaterial({ color: new THREE.Color().setHSL(330 / 360, 0.85, 0.5), roughness: 0.16, clearcoat: 1, clearcoatRoughness: 0.03, sheen: 0.9, sheenColor: new THREE.Color().setHSL(330 / 360, 0.6, 0.8), sheenRoughness: 0.3, envMapIntensity: 1.3, ior: 1.45, specularIntensity: 1 }),
+          glass: () => new THREE.MeshPhysicalMaterial({ color: 0xffffff, map: texBubbles, transmission: 1, thickness: 0.6, roughness: 0.02, ior: 1.5, specularIntensity: 1, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 2, attenuationColor: new THREE.Color(0xd8ecff), attenuationDistance: 6 }),
+          jello: () => new THREE.MeshPhysicalMaterial({ color: 0xff8a8a, transmission: 0.92, thickness: 1.6, roughness: 0.12, ior: 1.34, clearcoat: 1, clearcoatRoughness: 0.05, attenuationColor: new THREE.Color(0xe02424), attenuationDistance: 1.5, envMapIntensity: 1.2, sheen: 0.4, sheenColor: new THREE.Color(0xffc0c0) }),
+          force: () => new THREE.MeshPhysicalMaterial({ color: 0x0b3a4a, emissive: 0x22d3ee, emissiveMap: texHex, emissiveIntensity: 1.6, transparent: true, opacity: 0.55, roughness: 0.2, metalness: 0, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }),
+          beach: () => new THREE.MeshPhysicalMaterial({ map: texBeach, roughness: 0.35, clearcoat: 0.7, clearcoatRoughness: 0.15, sheen: 0.3 }),
+          metal: () => new THREE.MeshPhysicalMaterial({ color: 0xe8ebf0, metalness: 1, roughness: 0.18, clearcoat: 0.3, envMapIntensity: 2.6 }),
+          amethyst: () => new THREE.MeshPhysicalMaterial({ color: 0x9b5cf6, normalMap: texFacets, normalScale: new THREE.Vector2(1.2, 1.2), transmission: 0.55, thickness: 1.5, roughness: 0.05, ior: 2.0, iridescence: 0.7, iridescenceIOR: 1.6, clearcoat: 1, clearcoatRoughness: 0.02, attenuationColor: new THREE.Color(0x5b21b6), attenuationDistance: 1.2, envMapIntensity: 1.6, specularIntensity: 1 })
+        };
+        let mat = MAT.goo();
         const ball = new THREE.Mesh(geo, mat); ball.castShadow = true;
+        setMaterial = () => { const old = mat; mat = (MAT[matId] || MAT.goo)(); ball.material = mat; ball.castShadow = matId !== "force"; old.dispose(); };
+        setMaterial();
         const group = new THREE.Group(); group.add(ball); boxG.add(group);
         const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 24), new THREE.MeshBasicMaterial({ visible: false })); group.add(hitSphere);
 
@@ -287,11 +324,12 @@ window.TOOLS = [
             posA.array[i3] = px; posA.array[i3 + 1] = py; posA.array[i3 + 2] = pz;
           }
           posA.needsUpdate = true; geo.computeVertexNormals(); geo.computeBoundingSphere();
+          if (matId === "force") { texHex.offset.y = (t * 0.05) % 1; mat.emissiveIntensity = 1.4 + Math.sin(t * 3) * 0.3; }
           renderer.render(scene, camera);
         }
         cv._ball = () => { const v = boxG.localToWorld(B.clone()).project(camera), r = cv.getBoundingClientRect(); return [r.left + (v.x + 1) / 2 * r.width, r.top + (1 - v.y) / 2 * r.height]; };
         frame();
-        cleanup = () => { cancelAnimationFrame(raf); geo.dispose(); mat.dispose(); env.dispose(); pmrem.dispose(); renderer.dispose(); };
+        cleanup = () => { cancelAnimationFrame(raf); geo.dispose(); mat.dispose(); [texBeach, texBubbles, texHex, texFacets].forEach(x => x.dispose()); env.dispose(); pmrem.dispose(); renderer.dispose(); };
       })();
       return () => { stop = true; cleanup(); };
     }
