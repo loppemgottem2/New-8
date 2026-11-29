@@ -1,11 +1,16 @@
-# New-8 · QuickKit
+# New-8 · RANKD
 
-A free everyday tools site (tip splitter, word counter, random picker, unit converter, password maker) that makes money from Google AdSense. It works on phones and PCs, and it has a private earnings console.
+**Top-10 charts you scroll through in 3D.** Pick a topic (most expensive things ever, tallest buildings, highest mountains, biggest movies, and more) and fly past each entry from #10 to #1. Every entry is a 3D tower sized to its real value, with a floating photo and a description pulled live from Wikipedia. The page ends with the full chart and links to related topics. It works on phones and PCs, makes money from Google AdSense, and has a private earnings console.
+
+### Add or edit a topic
+Open `data.js` and copy one topic block. Give each item a Wikipedia article title (`t`), a display name and a value (`v`). The ranking engine sorts and scales everything, and photos and descriptions load on their own.
 
 ## Files
 | File | What it is |
 |---|---|
-| `index.html` | The main site with all the tools and ad spaces |
+| `index.html` + `app.js` | The 3D top-10 chart explorer (main page) |
+| `data.js` | All the ranking datasets: edit or add topics here |
+| `tools.html` | Bonus everyday tools page |
 | `privacy.html` | Privacy policy (AdSense requires one) |
 | `dashboard.html` | Your private earnings console |
 | `config.js` | **The only file you need to edit** |
