@@ -99,115 +99,123 @@ window.TOOLS = [
     }
   },
   {
-    id: "squish", name: "Stress Ball", blurb: "Squeeze, poke and stretch the gooey ball.", color: "#22d3ee",
+    id: "squish", name: "Stress Ball", blurb: "A squishy 3D ball: press, squeeze, stretch, spin.", color: "#22d3ee",
     icon: S('<path d="M12 3c5 0 9 3.6 9 8.6 0 5-4 9.4-9 9.4s-9-4.4-9-9.4C3 6.6 7 3 12 3z"/><path d="M8 8.5c1-1.2 2.4-1.8 3.8-1.8" />'),
     render(el) {
-      el.innerHTML = `<canvas id="sq" style="width:100%;aspect-ratio:1;display:block;touch-action:none;cursor:grab;border-radius:16px"></canvas>
-        <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Press = dent · Hold = squeeze harder · Drag = stretch · Tap = jiggle</p>
+      el.innerHTML = `<div style="position:relative"><canvas id="sq" style="width:100%;aspect-ratio:1;display:block;touch-action:none;cursor:grab;border-radius:16px"></canvas>
+        <div id="sqMsg" class="muted" style="position:absolute;inset:0;display:grid;place-items:center">Loading 3D…</div></div>
+        <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Press = dent · Hold = squeeze · Drag the ball = stretch · Tap = jiggle · Drag the background = spin</p>
         <label>Color</label><div id="sqCol" style="display:flex;gap:8px;flex-wrap:wrap"></div>
-        <label>Squishiness</label><input type="range" id="sqSoft" min="0.3" max="1.7" step="0.05" value="1" style="padding:0">`;
-      const cv = el.querySelector("#sq"), g = cv.getContext("2d");
+        <label>Squishiness</label><input type="range" id="sqSoft" min="0.4" max="1.8" step="0.05" value="1" style="padding:0">`;
       const COLS = [[330, 85], [190, 80], [265, 70], [145, 60], [40, 92], [0, 80], [210, 15]];
-      let col = JSON.parse(store.get("sq-col") || "[330,85]");
-      function ui() {
-        el.querySelector("#sqCol").innerHTML = COLS.map(c => `<button data-c="${c}" aria-label="color" style="all:unset;cursor:pointer;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,hsl(${c[0]},${c[1]}%,78%),hsl(${c[0]},${c[1]}%,45%));border:2px solid ${c + "" === col + "" ? "#fff" : "transparent"}"></button>`).join("");
-      }
-      el.querySelector("#sqCol").onclick = e => { const b = e.target.closest("button"); if (b) { col = b.dataset.c.split(",").map(Number); store.set("sq-col", JSON.stringify(col)); ui(); } };
+      let col = JSON.parse(store.get("sq-col") || "[330,85]"), setColor = () => {};
+      const colEl = el.querySelector("#sqCol");
+      const ui = () => colEl.innerHTML = COLS.map(c => `<button data-c="${c}" aria-label="color" style="all:unset;cursor:pointer;width:34px;height:34px;border-radius:50%;background:radial-gradient(circle at 35% 30%,hsl(${c[0]},${c[1]}%,78%),hsl(${c[0]},${c[1]}%,45%));border:2px solid ${c + "" === col + "" ? "#fff" : "transparent"}"></button>`).join("");
+      colEl.onclick = e => { const b = e.target.closest("button"); if (b) { col = b.dataset.c.split(",").map(Number); store.set("sq-col", JSON.stringify(col)); ui(); setColor(); } };
       ui();
+      let stop = false, cleanup = () => {};
+      (async () => {
+        let THREE, RoomEnvironment;
+        try { THREE = await import("three"); ({ RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js")); }
+        catch { el.querySelector("#sqMsg").textContent = "3D couldn't load. Check your connection."; return; }
+        if (stop) return;
+        const cv = el.querySelector("#sq"); let renderer;
+        try { renderer = new THREE.WebGLRenderer({ canvas: cv, antialias: true, alpha: true }); }
+        catch { el.querySelector("#sqMsg").textContent = "Your device doesn't support 3D."; return; }
+        el.querySelector("#sqMsg").remove();
+        renderer.setPixelRatio(Math.min(2, devicePixelRatio)); renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+        const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(32, 1, 0.1, 50); camera.position.set(0, 0.6, 7); camera.lookAt(0, -0.15, 0);
+        const pmrem = new THREE.PMREMGenerator(renderer); const env = pmrem.fromScene(new RoomEnvironment(), 0.04).texture; scene.environment = env;
+        const key = new THREE.DirectionalLight(0xffffff, 1.4); key.position.set(-3, 4, 5); scene.add(key);
+        const rim = new THREE.DirectionalLight(0x9fb4ff, 1.2); rim.position.set(4, 1, -4); scene.add(rim);
 
-      const N = 72; let W = 0, d = 1, R = 0, C = { x: 0, y: 0, vx: 0, vy: 0 }, pts = [];
-      function size() {
-        d = Math.min(2, devicePixelRatio || 1); W = cv.width = cv.height = cv.clientWidth * d; R = W * 0.3;
-        C = { x: W / 2, y: W / 2, vx: 0, vy: 0 };
-        pts = Array.from({ length: N }, (_, i) => { const a = i / N * Math.PI * 2; return { a, x: W / 2 + Math.cos(a) * R, y: W / 2 + Math.sin(a) * R, vx: 0, vy: 0 }; });
-      }
-      // pointer state
-      const P = { down: false, x: 0, y: 0, sx: 0, sy: 0, t0: 0, moved: 0, mode: null, dent: 0, grabW: [] };
-      const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * W / r.height]; };
-      cv.onpointerdown = e => {
-        cv.setPointerCapture(e.pointerId); const [x, y] = pos(e);
-        Object.assign(P, { down: true, x, y, sx: x, sy: y, t0: performance.now(), moved: 0, mode: "press" });
-        P.grabW = pts.map(p => Math.max(0, 1 - Math.hypot(p.x - x, p.y - y) / (R * 1.1)) ** 2); cv.style.cursor = "grabbing";
-      };
-      cv.onpointermove = e => { if (!P.down) return; const [x, y] = pos(e); P.moved += Math.hypot(x - P.x, y - P.y); P.x = x; P.y = y; if (P.moved > 14 * d) P.mode = "drag"; };
-      cv.onpointerup = cv.onpointercancel = () => {
-        if (!P.down) return; const held = performance.now() - P.t0;
-        if (P.mode === "press" && held < 220) { // tap = jiggle
-          const ph = Math.atan2(P.y - C.y, P.x - C.x);
-          pts.forEach(p => { const k = Math.cos(p.a - ph) * 0.6 + Math.cos(2 * (p.a - ph)) * 0.5; p.vx -= Math.cos(p.a) * k * 9 * d; p.vy -= Math.sin(p.a) * k * 9 * d; });
-        }
-        P.down = false; P.mode = null; cv.style.cursor = "grab";
-      };
+        const R = 1.35, geo = new THREE.SphereGeometry(R, 160, 120), posA = geo.attributes.position, n = posA.count;
+        const rest = Float32Array.from(posA.array), D = new Float32Array(n * 3), V = new Float32Array(n * 3), T = new Float32Array(n * 3);
+        const mat = new THREE.MeshPhysicalMaterial({ roughness: 0.42, clearcoat: 0.6, clearcoatRoughness: 0.25, sheen: 0.6, sheenRoughness: 0.5, envMapIntensity: 0.9 });
+        setColor = () => { mat.color.setHSL(col[0] / 360, col[1] / 100, 0.5); mat.sheenColor.setHSL(col[0] / 360, 0.6, 0.8); };
+        setColor();
+        const ball = new THREE.Mesh(geo, mat), group = new THREE.Group(); group.add(ball); scene.add(group);
+        const hitSphere = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 24), new THREE.MeshBasicMaterial({ visible: false })); group.add(hitSphere);
+        // soft contact shadow
+        const sc = document.createElement("canvas"); sc.width = sc.height = 128; const sg = sc.getContext("2d"), gr = sg.createRadialGradient(64, 64, 0, 64, 64, 64);
+        gr.addColorStop(0, "rgba(0,0,0,.6)"); gr.addColorStop(1, "rgba(0,0,0,0)"); sg.fillStyle = gr; sg.fillRect(0, 0, 128, 128);
+        const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(sc), transparent: true, depthWrite: false }));
+        shadow.rotation.x = -Math.PI / 2; scene.add(shadow);
+        group.rotation.set(0.25, -0.4, 0);
 
-      let raf;
-      (function loop() {
-        raf = requestAnimationFrame(loop);
-        if (cv.clientWidth * d !== W) size(); if (!W) return;
-        const soft = +el.querySelector("#sqSoft").value, k = 0.07 / soft, damp = 0.86 + 0.06 * Math.min(1, soft);
-        const held = P.down ? performance.now() - P.t0 : 0;
-        const inside = Math.hypot(P.sx - C.x, P.sy - C.y) / R;
-        // dent depth eases toward target while pressing
-        const dentTarget = P.down && P.mode === "press" ? Math.min(1, 0.35 + held / 900) * Math.min(1.4, soft) : 0;
-        P.dent += (dentTarget - P.dent) * 0.18;
-        // centre springs home (and follows a stretch a little)
-        let cx = W / 2, cy = W / 2;
-        if (P.mode === "drag") { cx += (P.x - P.sx) * 0.25; cy += (P.y - P.sy) * 0.25; }
-        C.vx = (C.vx + (cx - C.x) * 0.08) * 0.85; C.vy = (C.vy + (cy - C.y) * 0.08) * 0.85; C.x += C.vx; C.y += C.vy;
-        const dentAng = Math.atan2(P.sy - C.y, P.sx - C.x);
-        pts.forEach((p, i) => {
-          // rest shape: circle, bulging out when squeezed (volume is conserved) and pushed in near an edge press
-          let r = R * (1 + P.dent * 0.07);
-          if (P.dent > 0.01 && inside > 0.45) { const da = Math.cos(p.a - dentAng); if (da > 0) r -= R * P.dent * 0.32 * Math.pow(da, 6) * Math.min(1, (inside - 0.45) * 2.5); }
-          let tx = C.x + Math.cos(p.a) * r, ty = C.y + Math.sin(p.a) * r;
-          if (P.mode === "drag") { const w = P.grabW[i]; let ox = P.x - P.sx, oy = P.y - P.sy; const m = Math.hypot(ox, oy), mx = R * 1.6; if (m > mx) { ox *= mx / m; oy *= mx / m; } tx += ox * w * 1.1; ty += oy * w * 1.1; }
-          const a = pts[(i + N - 1) % N], b = pts[(i + 1) % N];
-          p.vx += (tx - p.x) * k + ((a.x + b.x) / 2 - p.x) * 0.25;
-          p.vy += (ty - p.y) * k + ((a.y + b.y) / 2 - p.y) * 0.25;
-          p.vx *= damp; p.vy *= damp;
-        });
-        pts.forEach(p => { p.x += p.vx; p.y += p.vy; });
+        const ray = new THREE.Raycaster(), ndc = new THREE.Vector2(), tmp = new THREE.Vector3();
+        const P = { down: false, mode: null, t0: 0, sx: 0, sy: 0, lx: 0, ly: 0, moved: 0, hit: new THREE.Vector3(), hitW: new THREE.Vector3(), plane: new THREE.Plane(), off: new THREE.Vector3(), depth: 0 };
+        let spinX = 0, spinY = 0.003;
+        const setNdc = e => { const r = cv.getBoundingClientRect(); ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1); };
+        cv.onpointerdown = e => {
+          cv.setPointerCapture(e.pointerId); setNdc(e); ray.setFromCamera(ndc, camera);
+          const h = ray.intersectObject(hitSphere)[0];
+          Object.assign(P, { down: true, t0: performance.now(), sx: e.clientX, sy: e.clientY, lx: e.clientX, ly: e.clientY, moved: 0 });
+          if (h) { P.mode = "press"; P.hitW.copy(h.point); P.hit.copy(group.worldToLocal(h.point.clone())).normalize(); P.plane.setFromNormalAndCoplanarPoint(camera.getWorldDirection(tmp).negate(), h.point); }
+          else P.mode = "spin";
+          cv.style.cursor = "grabbing";
+        };
+        cv.onpointermove = e => {
+          if (!P.down) return;
+          const dx = e.clientX - P.lx, dy = e.clientY - P.ly; P.lx = e.clientX; P.ly = e.clientY; P.moved += Math.hypot(dx, dy);
+          if (P.mode === "spin") { spinY = dx * 0.01; spinX = dy * 0.01; return; }
+          if (P.moved > 10) P.mode = "drag";
+          if (P.mode === "drag") {
+            setNdc(e); ray.setFromCamera(ndc, camera);
+            if (ray.ray.intersectPlane(P.plane, tmp)) { P.off.copy(tmp).sub(P.hitW); const m = P.off.length(), mx = R * 1.1; if (m > mx) P.off.multiplyScalar(mx / m); P.off.applyQuaternion(group.quaternion.clone().invert()); }
+          }
+        };
+        cv.onpointerup = cv.onpointercancel = () => {
+          if (!P.down) return;
+          if (P.mode === "press" && performance.now() - P.t0 < 220) { // tap = jiggle
+            for (let i = 0; i < n; i++) { const x = rest[i * 3] / R, y = rest[i * 3 + 1] / R, z = rest[i * 3 + 2] / R, c = x * P.hit.x + y * P.hit.y + z * P.hit.z;
+              const f = (-Math.exp(-(1 - c) * 6) * 0.16 + 0.03) * R; V[i * 3] += x * f; V[i * 3 + 1] += y * f; V[i * 3 + 2] += z * f; }
+          }
+          P.down = false; P.mode = null; P.off.set(0, 0, 0); cv.style.cursor = "grab";
+        };
 
-        // ---- draw ----
-        g.clearRect(0, 0, W, W);
-        const [h, s] = col;
-        let minY = 1e9, maxY = -1e9, minX = 1e9, maxX = -1e9;
-        pts.forEach(p => { minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y); minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x); });
-        // shadow
-        const sw = (maxX - minX) / 2;
-        const sh = g.createRadialGradient(C.x, W * 0.86, 0, C.x, W * 0.86, sw * 1.1);
-        sh.addColorStop(0, "rgba(0,0,0,.45)"); sh.addColorStop(1, "rgba(0,0,0,0)");
-        g.save(); g.translate(C.x, W * 0.86); g.scale(1, 0.22); g.translate(-C.x, -W * 0.86);
-        g.fillStyle = sh; g.beginPath(); g.arc(C.x, W * 0.86, sw * 1.1, 0, 7); g.fill(); g.restore();
-        // body path (smooth curve through midpoints)
-        const path = new Path2D();
-        for (let i = 0; i <= N; i++) {
-          const p = pts[i % N], q = pts[(i + 1) % N], mx = (p.x + q.x) / 2, my = (p.y + q.y) / 2;
-          i === 0 ? path.moveTo(mx, my) : path.quadraticCurveTo(p.x, p.y, mx, my);
+        let raf;
+        function frame() {
+          raf = requestAnimationFrame(frame);
+          const w = cv.clientWidth; if (!w) return;
+          if (cv.width !== Math.round(w * renderer.getPixelRatio())) { renderer.setSize(w, w, false); camera.aspect = 1; camera.updateProjectionMatrix(); }
+          const soft = +el.querySelector("#sqSoft").value, k = 0.09 / soft, damp = 0.8 + 0.08 * Math.min(1, soft);
+          if (!P.down || P.mode === "spin") { group.rotation.y += spinY; group.rotation.x = Math.max(-1.2, Math.min(1.2, group.rotation.x + spinX)); spinY += (0.003 - spinY) * 0.03; spinX *= 0.92; }
+          const held = P.down ? performance.now() - P.t0 : 0;
+          const tgt = P.down && P.mode === "press" ? Math.min(1, 0.25 + held / 1000) * Math.min(1.5, soft) : 0;
+          P.depth += (tgt - P.depth) * 0.15;
+          const drag = P.mode === "drag", h = P.hit, o = P.off, ol = o.length();
+          let minY = 9;
+          for (let i = 0; i < n; i++) {
+            const i3 = i * 3, x = rest[i3] / R, y = rest[i3 + 1] / R, z = rest[i3 + 2] / R;
+            let tx = 0, ty = 0, tz = 0;
+            if (P.depth > 0.001 || drag) {
+              const c = x * h.x + y * h.y + z * h.z;
+              if (P.depth > 0.001) { // dent where pressed, bulge everywhere else (volume is conserved)
+                const dent = Math.exp(-(1 - c) * 10), r = (-dent * 0.42 + (1 - dent) * 0.07) * P.depth * R;
+                const flat = -(Math.max(0, c) ** 2) * 0.1 * P.depth * R; // whole side flattens a little
+                tx = x * (r + flat); ty = y * (r + flat); tz = z * (r + flat);
+              }
+              if (drag) { // stretch toward the finger, thinning slightly
+                const wgt = Math.exp(-(1 - c) * 2.6), thin = -0.12 * (ol / R) * (1 - wgt) * R;
+                tx += o.x * wgt + x * thin; ty += o.y * wgt + y * thin; tz += o.z * wgt + z * thin;
+              }
+            }
+            T[i3] = tx; T[i3 + 1] = ty; T[i3 + 2] = tz;
+            for (let a = 0; a < 3; a++) { const j = i3 + a; V[j] = (V[j] + (T[j] - D[j]) * k) * damp; D[j] += V[j]; posA.array[j] = rest[j] + D[j]; }
+          }
+          posA.needsUpdate = true; geo.computeVertexNormals();
+          // shadow follows the lowest point of the ball
+          const box = new THREE.Box3().setFromObject(ball); minY = box.min.y;
+          shadow.position.set((box.min.x + box.max.x) / 2, -R - 0.08, (box.min.z + box.max.z) / 2);
+          const sw = (box.max.x - box.min.x) * 1.25; shadow.scale.set(sw, sw * 0.9, 1);
+          shadow.material.opacity = Math.max(0.25, 1 - (minY + R) * 1.5);
+          renderer.render(scene, camera);
         }
-        const body = g.createRadialGradient(C.x - R * 0.35, C.y - R * 0.4, R * 0.1, C.x, C.y, R * 1.25);
-        body.addColorStop(0, `hsl(${h},${s}%,80%)`); body.addColorStop(0.45, `hsl(${h},${s}%,60%)`); body.addColorStop(1, `hsl(${h},${s}%,30%)`);
-        g.fillStyle = body; g.fill(path);
-        g.save(); g.clip(path);
-        // rim light (subsurface glow)
-        g.strokeStyle = `hsla(${h},${s}%,85%,.35)`; g.lineWidth = R * 0.08; g.stroke(path);
-        // dent: dark pit with a bright lip on the side facing the light
-        if (P.dent > 0.02) {
-          const dr = R * (0.28 + P.dent * 0.3), px = P.sx + (C.x - W / 2) * 0.5, py = P.sy + (C.y - W / 2) * 0.5;
-          const pit = g.createRadialGradient(px + dr * 0.15, py + dr * 0.2, 0, px, py, dr);
-          pit.addColorStop(0, `hsla(${h},${s}%,18%,${0.55 * P.dent})`); pit.addColorStop(0.6, `hsla(${h},${s}%,25%,${0.25 * P.dent})`); pit.addColorStop(1, `hsla(${h},${s}%,40%,0)`);
-          g.fillStyle = pit; g.beginPath(); g.arc(px, py, dr, 0, 7); g.fill();
-          const lip = g.createRadialGradient(px + dr * 0.35, py + dr * 0.45, dr * 0.5, px, py, dr * 1.25);
-          lip.addColorStop(0, `hsla(${h},${s}%,90%,0)`); lip.addColorStop(0.75, `hsla(${h},${s}%,90%,${0.28 * P.dent})`); lip.addColorStop(1, `hsla(${h},${s}%,90%,0)`);
-          g.fillStyle = lip; g.beginPath(); g.arc(px, py, dr * 1.25, 0, 7); g.fill();
-        }
-        // glossy highlight follows the shape's top-left
-        const hx = C.x - (C.x - minX) * 0.42, hy = C.y - (C.y - minY) * 0.5;
-        const gl = g.createRadialGradient(hx, hy, 0, hx, hy, R * 0.45);
-        gl.addColorStop(0, "rgba(255,255,255,.75)"); gl.addColorStop(0.35, "rgba(255,255,255,.25)"); gl.addColorStop(1, "rgba(255,255,255,0)");
-        g.fillStyle = gl; g.beginPath(); g.ellipse(hx, hy, R * 0.45, R * 0.3, -0.6, 0, 7); g.fill();
-        g.restore();
+        frame();
+        cleanup = () => { cancelAnimationFrame(raf); geo.dispose(); mat.dispose(); env.dispose(); pmrem.dispose(); renderer.dispose(); };
       })();
-      return () => cancelAnimationFrame(raf);
+      return () => { stop = true; cleanup(); };
     }
   }
 ];
