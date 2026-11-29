@@ -19,9 +19,9 @@
       const v = document.getElementById("ver");
       if (v && newest) v.textContent = "Updated " + new Date(newest).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
       if (changed) {
-        let last = 0; try { last = +sessionStorage.getItem("qk-upd") || 0; } catch {}
+        let last = 0; try { last = +sessionStorage.getItem("tg-upd") || 0; } catch {}
         if (Date.now() - last > 20000) { // guard against reload loops
-          try { sessionStorage.setItem("qk-upd", Date.now()); } catch {}
+          try { sessionStorage.setItem("tg-upd", Date.now()); } catch {}
           const t = document.createElement("div");
           t.textContent = "✨ New version found, updating…";
           t.style.cssText = "position:fixed;left:50%;bottom:20px;transform:translateX(-50%);z-index:99;background:#8b9cff;color:#0a0b16;font-weight:700;padding:10px 18px;border-radius:12px";

@@ -1,4 +1,4 @@
-# New-8 · QuickKit
+# New-8 · ToolsGalore
 
 A free everyday tools site (tip and bill splitter, word counter, random picker, unit converter, password maker) that makes money from Google AdSense. It works on phones and PCs, and it has a private earnings console.
 

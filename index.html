@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>QuickKit – Fun Little Tools</title>
+<title>ToolsGalore – Fun Little Tools</title>
 <meta name="description" content="Free fun tools for phone and PC: spin the wheel, reaction test, your age and weight on other planets, and a stress ball.">
 <link rel="stylesheet" href="space.css">
 <script src="config.js"></script>
@@ -14,7 +14,7 @@
 
 <div class="page">
   <header>
-    <a class="logo" href="./"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>QuickKit</a>
+    <a class="logo" href="./"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>ToolsGalore</a>
     <nav><a href="privacy.html">Privacy</a></nav>
   </header>
 
@@ -28,7 +28,7 @@
   <div class="ad" data-slot="footer"></div>
 </div>
 
-<footer>© <span id="yr"></span> QuickKit · <a href="privacy.html">Privacy Policy</a> · <span id="ver"></span></footer>
+<footer>© <span id="yr"></span> ToolsGalore · <a href="privacy.html">Privacy Policy</a> · <span id="ver"></span></footer>
 
 <div class="overlay" id="overlay" role="dialog" aria-modal="true" aria-labelledby="pTitle">
   <div class="panel">
@@ -60,11 +60,11 @@ function route() {
   $("pTitle").innerHTML = `<span class="ico" style="--c:${t.color}">${t.icon}</span>${t.name}`;
   $("pSub").textContent = t.blurb;
   cleanup = t.render($("pBody")) || null;
-  document.title = t.name + " – QuickKit";
+  document.title = t.name + " – ToolsGalore";
   $("overlay").classList.add("open"); document.body.style.overflow = "hidden";
   $("close").focus();
 }
-function close() { history.pushState("", "", location.pathname + location.search); document.title = "QuickKit – Fun Little Tools"; route(); }
+function close() { history.pushState("", "", location.pathname + location.search); document.title = "ToolsGalore – Fun Little Tools"; route(); }
 $("close").onclick = close;
 $("overlay").onclick = e => { if (e.target === $("overlay")) close(); };
 addEventListener("keydown", e => { if (e.key === "Escape" && $("overlay").classList.contains("open")) close(); });
