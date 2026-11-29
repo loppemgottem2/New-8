@@ -99,23 +99,77 @@ window.TOOLS = [
     }
   },
   {
-    id: "eightball", name: "Magic 8-Ball", blurb: "Ask a yes-or-no question.", color: "#22d3ee",
-    icon: S('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="10.5" r="3.6"/><path d="M12 9v3"/>'),
+    id: "squish", name: "Squishy Ball", blurb: "Tap, hold or swipe the particle ball.", color: "#22d3ee",
+    icon: S('<circle cx="12" cy="12" r="9"/><circle cx="9" cy="9" r="1" fill="currentColor"/><circle cx="14.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="13" r="1" fill="currentColor"/><circle cx="8" cy="14.5" r="1" fill="currentColor"/><circle cx="15.5" cy="14" r="1" fill="currentColor"/>'),
     render(el) {
-      const A = ["It is certain", "Without a doubt", "Yes, definitely", "You may rely on it", "As I see it, yes", "Most likely", "Outlook good", "Yes",
-                 "Signs point to yes", "Reply hazy, try again", "Ask again later", "Better not tell you now", "Cannot predict now",
-                 "Concentrate and ask again", "Don't count on it", "My reply is no", "My sources say no", "Outlook not so good", "Very doubtful"];
-      el.innerHTML = `<label>Your question</label><input id="bQ" placeholder="Will I have a great day?">
-        <div class="ball" id="ball" role="button" tabindex="0" aria-label="Shake the 8-ball"><div class="win" id="bA">8</div></div>
-        <p class="muted" style="text-align:center">Tap the ball to shake it</p>`;
-      const ball = el.querySelector("#ball"), a = el.querySelector("#bA");
-      function shake() {
-        if (!el.querySelector("#bQ").value.trim()) { a.textContent = "Ask a question first"; return; }
-        ball.classList.remove("shake"); void ball.offsetWidth; ball.classList.add("shake"); a.style.opacity = 0;
-        setTimeout(() => { a.textContent = A[Math.floor(Math.random() * A.length)]; a.style.opacity = 1; }, 650);
+      el.innerHTML = `<canvas id="sq" style="width:100%;aspect-ratio:1;display:block;touch-action:none;cursor:pointer;border-radius:16px;background:rgba(255,255,255,.02)"></canvas>
+        <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Tap = pop · Hold = pull in (let go to explode) · Swipe = fling</p>
+        <label>Color</label><div id="sqCol" style="display:flex;gap:8px;flex-wrap:wrap"></div>
+        <div class="row"><div><label>Intensity</label><input type="range" id="sqInt" min="0.3" max="3" step="0.1" value="1.2" style="padding:0"></div>
+        <div><label>Particle shape</label><div id="sqShape" style="display:flex;gap:6px"></div></div></div>`;
+      const cv = el.querySelector("#sq"), g = cv.getContext("2d");
+      const COLS = [["rainbow", "conic-gradient(red,yellow,lime,cyan,blue,magenta,red)"], [190, "#22d3ee"], [320, "#f472b6"], [260, "#a78bfa"], [140, "#34d399"], [40, "#fbbf24"], [0, "#f87171"]];
+      const SHAPES = ["●", "■", "▲", "✦"];
+      let hue = store.get("sq-hue") || "rainbow", shape = +(store.get("sq-shape") || 0);
+      const sw = (sel, i) => `width:34px;height:34px;border-radius:10px;cursor:pointer;border:2px solid ${sel ? "#fff" : "transparent"};`;
+      function ui() {
+        el.querySelector("#sqCol").innerHTML = COLS.map(([h, c]) => `<button data-h="${h}" aria-label="color" style="all:unset;${sw(String(h) === String(hue))}background:${c}"></button>`).join("");
+        el.querySelector("#sqShape").innerHTML = SHAPES.map((s, i) => `<button data-s="${i}" style="all:unset;${sw(i === shape)}display:grid;place-items:center;background:rgba(255,255,255,.06)">${s}</button>`).join("");
       }
-      ball.onclick = shake; ball.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); shake(); } };
-      el.querySelector("#bQ").onkeydown = e => { if (e.key === "Enter") shake(); };
+      el.querySelector("#sqCol").onclick = e => { const b = e.target.closest("button"); if (b) { hue = b.dataset.h; store.set("sq-hue", hue); ui(); } };
+      el.querySelector("#sqShape").onclick = e => { const b = e.target.closest("button"); if (b) { shape = +b.dataset.s; store.set("sq-shape", shape); ui(); } };
+      ui();
+
+      let W = 0, R = 0, d = 1, P = [];
+      function size() {
+        d = Math.min(2, devicePixelRatio || 1); W = cv.width = cv.height = cv.clientWidth * d; R = W * 0.36;
+        const N = 700, ga = Math.PI * (3 - Math.sqrt(5));
+        P = Array.from({ length: N }, (_, i) => { const r = R * Math.sqrt((i + .5) / N), a = i * ga, hx = W / 2 + r * Math.cos(a), hy = W / 2 + r * Math.sin(a);
+          return { hx, hy, x: hx, y: hy, vx: 0, vy: 0, s: (1.2 + Math.random() * 1.6) * d }; });
+      }
+      size();
+      const ptr = { down: false, x: 0, y: 0, vx: 0, vy: 0, t0: 0, moved: 0 };
+      const pos = e => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * W / r.height]; };
+      function impulse(x, y, power, radius) {
+        for (const p of P) { const dx = p.x - x, dy = p.y - y, dist = Math.hypot(dx, dy) || 1; if (dist < radius) { const f = (1 - dist / radius) * power; p.vx += dx / dist * f; p.vy += dy / dist * f; } }
+      }
+      cv.onpointerdown = e => { cv.setPointerCapture(e.pointerId); const [x, y] = pos(e); Object.assign(ptr, { down: true, x, y, vx: 0, vy: 0, t0: performance.now(), moved: 0 }); };
+      cv.onpointermove = e => { if (!ptr.down) return; const [x, y] = pos(e); ptr.vx = x - ptr.x; ptr.vy = y - ptr.y; ptr.moved += Math.hypot(ptr.vx, ptr.vy); ptr.x = x; ptr.y = y; };
+      cv.onpointerup = cv.onpointercancel = () => {
+        if (!ptr.down) return; ptr.down = false;
+        const held = performance.now() - ptr.t0, I = +el.querySelector("#sqInt").value;
+        if (ptr.moved < 12 * d) impulse(ptr.x, ptr.y, (held < 250 ? 14 : Math.min(60, 10 + held / 40)) * d * I, held < 250 ? R * 0.9 : R * 2.2);
+      };
+
+      let raf;
+      (function loop() {
+        raf = requestAnimationFrame(loop);
+        if (cv.clientWidth * d !== W) size();
+        const I = +el.querySelector("#sqInt").value;
+        if (ptr.down) {
+          const held = performance.now() - ptr.t0, speed = Math.hypot(ptr.vx, ptr.vy);
+          for (const p of P) {
+            const dx = ptr.x - p.x, dy = ptr.y - p.y, dist = Math.hypot(dx, dy) || 1;
+            if (speed > 2 * d && dist < R * 0.6) { const f = (1 - dist / (R * 0.6)) * 0.35 * I; p.vx += ptr.vx * f; p.vy += ptr.vy * f; } // swipe = fling
+            else if (speed <= 2 * d && dist < R * 1.6) { const f = Math.min(1.2, held / 900) * 0.9 * I * d / Math.max(dist / (20 * d), 1); p.vx += dx / dist * f - dy / dist * f * 0.5; p.vy += dy / dist * f + dx / dist * f * 0.5; } // hold = swirl in
+          }
+          ptr.vx *= 0.6; ptr.vy *= 0.6;
+        }
+        g.clearRect(0, 0, W, W);
+        for (const p of P) {
+          p.vx += (p.hx - p.x) * 0.02; p.vy += (p.hy - p.y) * 0.02; p.vx *= 0.9; p.vy *= 0.9; p.x += p.vx; p.y += p.vy;
+          const sp = Math.min(1, Math.hypot(p.vx, p.vy) / (8 * d));
+          const h = hue === "rainbow" ? (Math.atan2(p.hy - W / 2, p.hx - W / 2) * 57.3 + 360 + performance.now() / 30) % 360 : +hue;
+          g.fillStyle = `hsl(${h},90%,${55 + sp * 40}%)`;
+          const s = p.s * (1 + sp * 1.5);
+          if (shape === 0) { g.beginPath(); g.arc(p.x, p.y, s, 0, 6.28); g.fill(); }
+          else if (shape === 1) g.fillRect(p.x - s, p.y - s, s * 2, s * 2);
+          else if (shape === 2) { g.beginPath(); g.moveTo(p.x, p.y - s * 1.3); g.lineTo(p.x + s * 1.2, p.y + s); g.lineTo(p.x - s * 1.2, p.y + s); g.fill(); }
+          else { g.beginPath(); for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4, r = k % 2 ? s * .45 : s * 1.6; g.lineTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r); } g.fill(); }
+        }
+      })();
+      const rs = () => size(); addEventListener("resize", rs);
+      return () => { cancelAnimationFrame(raf); removeEventListener("resize", rs); };
     }
   }
 ];
