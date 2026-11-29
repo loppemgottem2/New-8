@@ -107,7 +107,7 @@ window.TOOLS = [
         <p class="muted" style="text-align:center;margin:8px 0 0;font-size:.85rem">Drag the ball = grab &amp; throw · Drag empty space = spin the box · Touch = dent · Hold = squish · Tap = poke</p>
         <div class="sq-ctl">
           <div><label>Color</label><div id="sqCol" style="display:flex;gap:6px;flex-wrap:wrap"></div></div>
-          <div><label>Squishiness</label><input type="range" id="sqSoft" min="0.4" max="1.8" step="0.05" value="1"></div>
+          <div><label>Squishiness</label><input type="range" id="sqSoft" min="0" max="1.8" step="0.05" value="1"></div>
           <div><label>Viscosity</label><input type="range" id="sqVisc" min="0.4" max="2" step="0.05" value="1.2"></div>
           <div><label>Stretchiness</label><input type="range" id="sqStr" min="0.3" max="2" step="0.05" value="1"></div>
         </div>`;
@@ -154,10 +154,10 @@ window.TOOLS = [
         }
         function fitCamera(instant) { const d = neededDist(); camDist = instant ? d : camDist + (d - camDist) * 0.12; camera.position.set(0, 0, camDist); camera.lookAt(0, 0, 0); }
         // the box's inner walls catch the ball's shadow, whichever side is down
-        const shell = new THREE.Mesh(new THREE.BoxGeometry(BOX.x1 - BOX.x0, BOX.y1 - BOX.y0, BOX.z1 - BOX.z0), new THREE.ShadowMaterial({ opacity: 0.45, side: THREE.BackSide }));
+        const shell = new THREE.Mesh(new THREE.BoxGeometry(BOX.x1 - BOX.x0, BOX.y1 - BOX.y0, BOX.z1 - BOX.z0), new THREE.ShadowMaterial({ opacity: 0.45, side: THREE.BackSide, depthWrite: false, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
         shell.receiveShadow = true; boxG.add(shell);
         // barely-there glass edges so you can see the box and its walls
-        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(BOX.x1 - BOX.x0, BOX.y1 - BOX.y0, BOX.z1 - BOX.z0)), new THREE.LineBasicMaterial({ color: 0xaab8ff, transparent: true, opacity: 0.16 }));
+        const edges = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(BOX.x1 - BOX.x0, BOX.y1 - BOX.y0, BOX.z1 - BOX.z0)), new THREE.LineBasicMaterial({ color: 0xaab8ff, transparent: true, opacity: 0.22 })); edges.renderOrder = 2;
         boxG.add(edges);
 
         const R = 1.15, geo = new THREE.SphereGeometry(R, 150, 110), posA = geo.attributes.position, n = posA.count;
@@ -199,7 +199,7 @@ window.TOOLS = [
           if (p.mode === "spin") { ptrs.delete(e.pointerId); if (!ptrs.size) cv.style.cursor = "grab"; return; }
           if (p.mode === "press" && performance.now() - p.t0 < 220) { // tap: gooey jiggle + a poke
             for (let i = 0; i < n; i++) { const x = rest[i * 3] / R, y = rest[i * 3 + 1] / R, z = rest[i * 3 + 2] / R, c = x * p.hit.x + y * p.hit.y + z * p.hit.z;
-              const f = (-Math.exp(-(1 - c) * 10) * 0.07 + 0.012) * R; V[i * 3] += x * f; V[i * 3 + 1] += y * f; V[i * 3 + 2] += z * f; }
+              const f = (-Math.exp(-(1 - c) * 10) * 0.07 + 0.012) * R * (0.1 + 0.9 * Math.min(1, soft)); V[i * 3] += x * f; V[i * 3 + 1] += y * f; V[i * 3 + 2] += z * f; }
             BV.add(tmp.copy(p.hit).applyQuaternion(group.quaternion).multiplyScalar(-1.6));
           }
           ptrs.delete(e.pointerId); if (!ptrs.size) cv.style.cursor = "grab";
@@ -213,7 +213,8 @@ window.TOOLS = [
           fitCamera();
           const dt = Math.min(1 / 30, ((now || performance.now()) - last) / 1000); last = now || performance.now();
           const soft = +el.querySelector("#sqSoft").value, visc = +el.querySelector("#sqVisc").value, str = +el.querySelector("#sqStr").value;
-          const k = 0.045 / visc, damp = Math.min(0.95, 0.84 + 0.06 * visc), t = (last - t0) / 1000; // thicker goo = slower, less bouncy
+          const sq = Math.min(1, Math.max(0, soft)), hard = 1 - sq; // hard = 0 at the default and above
+          const k = (0.045 / visc) * sq + 0.3 * hard, damp = Math.min(0.95, 0.84 + 0.06 * visc) * sq + 0.78 * hard, t = (last - t0) / 1000; // thicker goo = slower; rubber snaps back
           const touching = [...ptrs.values()].filter(p => p.mode !== "spin"), grabbed = touching.some(p => p.mode === "drag");
 
           // ---- body forces ----
@@ -223,17 +224,17 @@ window.TOOLS = [
           for (const p of touching) {
             const hw = tmp.copy(p.hit).multiplyScalar(R).applyQuaternion(group.quaternion).add(B); // where the finger holds the ball now
             const tL = toLocal(p.target.clone());
-            if (p.mode === "drag") { F.addScaledVector(tmp2.copy(tL).sub(hw), 22 / (str * Math.sqrt(visc))); }          // grab pulls the whole ball
+            if (p.mode === "drag") { F.addScaledVector(tmp2.copy(tL).sub(hw), (22 / (str * Math.sqrt(visc))) * sq + 40 * hard); }          // grab pulls the whole ball
             else { const depth = Math.min(1, 0.2 + (last - p.t0) / 1100); F.addScaledVector(tmp2.copy(p.hit).applyQuaternion(group.quaternion), -10 * depth); } // press pushes it into the floor/walls
             // local stretch: what the body can't keep up with, the goo makes up for (with resistance)
             p.off.copy(tL).sub(hw); const m = p.off.length(), mx = R * (0.5 + 0.75 * str); if (m > mx) p.off.multiplyScalar(mx / m);
-            p.off.multiplyScalar(p.mode === "drag" ? Math.min(1.4, str) : 0); p.off.applyQuaternion(qInv.copy(group.quaternion).invert());
+            p.off.multiplyScalar(p.mode === "drag" ? Math.min(1.4, str) * (0.05 + 0.95 * sq) : 0); p.off.applyQuaternion(qInv.copy(group.quaternion).invert());
             { const inn = p.off.dot(p.hit); if (inn < 0) p.off.addScaledVector(p.hit, -inn * 0.75); } // goo doesn't fold in on itself
           }
           let onFloor = false;
           for (const W of walls) { // soft contact with each wall of the invisible box
             const pen = B.dot(W.n) + R - W.d;
-            if (pen > 0) { const vn = BV.dot(W.n); F.addScaledVector(W.n, -(pen * 260 + vn * 9)); if (W.n.dot(gDir) > 0.6) onFloor = true; }
+            if (pen > 0) { const vn = BV.dot(W.n); F.addScaledVector(W.n, -(pen * (260 + 1400 * hard) + vn * 9 * (1 - 0.85 * hard))); if (W.n.dot(gDir) > 0.6) onFloor = true; }
           }
           BV.addScaledVector(F, dt); BV.multiplyScalar(grabbed ? 0.9 : 0.995);
           if (onFloor && !grabbed) { const fr = touching.length ? 0.8 : 0.985, vn = BV.dot(gDir); BV.addScaledVector(gDir, -vn).multiplyScalar(fr).addScaledVector(gDir, vn); } // pressed = held in place by friction
@@ -245,7 +246,7 @@ window.TOOLS = [
           group.updateMatrixWorld();
           qInv.copy(group.quaternion).invert();
           // slump: resting goo slowly sags and spreads; picking it up lets it round out again
-          slump += ((onFloor && !grabbed ? Math.min(1, 0.15 + 0.45 * visc) : 0) - slump) * dt * (onFloor && !grabbed ? 0.9 / visc : 2.5);
+          slump += ((onFloor && !grabbed ? Math.min(1, 0.15 + 0.45 * visc) * sq : 0) - slump) * dt * (onFloor && !grabbed ? 0.9 / visc : 2.5);
           const gB = tmp.copy(gDir).applyQuaternion(qInv).clone(), sa = 1 - (0.22 + 0.14 * visc) * slump, sb = 1 / Math.sqrt(sa);
           let squash = 0;
           for (const W of walls) {
@@ -255,11 +256,11 @@ window.TOOLS = [
           }
 
           // ---- surface deformation ----
-          const Fp = touching.map(p => ({ h: p.hit, o: p.off, ol: p.off.length(), u: p.hit.clone().multiplyScalar(R).add(p.off).normalize(), depth: (p.mode === "press" ? Math.min(1, 0.18 + (last - p.t0) / 1100) : 0.16) * Math.min(1.5, soft) }));
-          const bulge = (Fp.reduce((s, f) => s + f.depth, 0) * 0.05 + squash * 0.45) * R;
+          const Fp = touching.map(p => ({ h: p.hit, o: p.off, ol: p.off.length(), u: p.hit.clone().multiplyScalar(R).add(p.off).normalize(), depth: (p.mode === "press" ? Math.min(1, 0.18 + (last - p.t0) / 1100) : 0.16) * Math.max(0.04, Math.min(1.5, soft)) }));
+          const bulge = (Fp.reduce((s, f) => s + f.depth, 0) * 0.05 + squash * 0.45 * (0.1 + 0.9 * sq)) * R;
           for (let i = 0; i < n; i++) {
             const i3 = i * 3, x = rest[i3] / R, y = rest[i3 + 1] / R, z = rest[i3 + 2] / R;
-            let r = R * 0.01 * Math.sin(x * 3 + t * 0.4) * Math.sin(y * 3.4 - t * 0.3) * Math.sin(z * 2.8 + t * 0.35) + bulge;
+            let r = R * 0.01 * sq * Math.sin(x * 3 + t * 0.4) * Math.sin(y * 3.4 - t * 0.3) * Math.sin(z * 2.8 + t * 0.35) + bulge;
             let ox = 0, oy = 0, oz = 0;
             for (const f of Fp) {
               const c = x * f.h.x + y * f.h.y + z * f.h.z;
