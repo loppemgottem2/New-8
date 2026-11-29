@@ -99,7 +99,7 @@ window.TOOLS = [
     }
   },
   {
-    id: "squish", name: "Squishy Ball", blurb: "Tap, hold or swipe the particle ball.", color: "#22d3ee",
+    id: "squish", name: "Stress Ball", blurb: "Squeeze, poke and fling the stress away.", color: "#22d3ee",
     icon: S('<circle cx="12" cy="12" r="9"/><circle cx="9" cy="9" r="1" fill="currentColor"/><circle cx="14.5" cy="8.5" r="1" fill="currentColor"/><circle cx="12" cy="13" r="1" fill="currentColor"/><circle cx="8" cy="14.5" r="1" fill="currentColor"/><circle cx="15.5" cy="14" r="1" fill="currentColor"/>'),
     render(el) {
       el.innerHTML = `<canvas id="sq" style="width:100%;aspect-ratio:1;display:block;touch-action:none;cursor:pointer;border-radius:16px;background:rgba(255,255,255,.02)"></canvas>
