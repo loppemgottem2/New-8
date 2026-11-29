@@ -223,11 +223,12 @@ window.TOOLS = [
           for (const p of touching) {
             const hw = tmp.copy(p.hit).multiplyScalar(R).applyQuaternion(group.quaternion).add(B); // where the finger holds the ball now
             const tL = toLocal(p.target.clone());
-            if (p.mode === "drag") { F.addScaledVector(tmp2.copy(tL).sub(hw), 22 / str); }          // grab pulls the whole ball
+            if (p.mode === "drag") { F.addScaledVector(tmp2.copy(tL).sub(hw), 22 / (str * Math.sqrt(visc))); }          // grab pulls the whole ball
             else { const depth = Math.min(1, 0.2 + (last - p.t0) / 1100); F.addScaledVector(tmp2.copy(p.hit).applyQuaternion(group.quaternion), -10 * depth); } // press pushes it into the floor/walls
             // local stretch: what the body can't keep up with, the goo makes up for (with resistance)
-            p.off.copy(tL).sub(hw); const m = p.off.length(), mx = R * 0.8 * str; if (m > mx) p.off.multiplyScalar(mx / m);
+            p.off.copy(tL).sub(hw); const m = p.off.length(), mx = R * (0.5 + 0.75 * str); if (m > mx) p.off.multiplyScalar(mx / m);
             p.off.multiplyScalar(p.mode === "drag" ? Math.min(1.4, str) : 0); p.off.applyQuaternion(qInv.copy(group.quaternion).invert());
+            { const inn = p.off.dot(p.hit); if (inn < 0) p.off.addScaledVector(p.hit, -inn * 0.75); } // goo doesn't fold in on itself
           }
           let onFloor = false;
           for (const W of walls) { // soft contact with each wall of the invisible box
@@ -244,17 +245,17 @@ window.TOOLS = [
           group.updateMatrixWorld();
           qInv.copy(group.quaternion).invert();
           // slump: resting goo slowly sags and spreads; picking it up lets it round out again
-          slump += ((onFloor && !grabbed ? Math.min(1, 0.25 + 0.45 * visc) : 0) - slump) * dt * (onFloor && !grabbed ? 0.9 / visc : 2.5);
-          const gB = tmp.copy(gDir).applyQuaternion(qInv).clone(), sa = 1 - 0.32 * slump, sb = 1 / Math.sqrt(sa);
+          slump += ((onFloor && !grabbed ? Math.min(1, 0.15 + 0.45 * visc) : 0) - slump) * dt * (onFloor && !grabbed ? 0.9 / visc : 2.5);
+          const gB = tmp.copy(gDir).applyQuaternion(qInv).clone(), sa = 1 - (0.22 + 0.14 * visc) * slump, sb = 1 / Math.sqrt(sa);
           let squash = 0;
           for (const W of walls) {
             W.nl.copy(W.n).applyQuaternion(qInv); W.dl = W.d - B.dot(W.n);
             const side = Math.abs(W.n.dot(gDir)) < 0.5, reach = R * 1.03 * (side ? sb : 1);
-            W.pen = Math.max(0, reach - W.dl); W.near = Math.max(0, 1 - Math.max(0, W.dl - R * 0.6) / (R * 0.9)); squash += W.pen * (side ? 0.3 : 1);
+            W.pen = Math.max(0, reach - W.dl); W.near = Math.max(0, 1 - Math.max(0, W.dl - R * 0.6) / (R * (0.7 + 0.5 * visc))); squash += W.pen * (side ? 0.3 : 1);
           }
 
           // ---- surface deformation ----
-          const Fp = touching.map(p => ({ h: p.hit, o: p.off, depth: (p.mode === "press" ? Math.min(1, 0.18 + (last - p.t0) / 1100) : 0.16) * Math.min(1.5, soft) }));
+          const Fp = touching.map(p => ({ h: p.hit, o: p.off, ol: p.off.length(), u: p.hit.clone().multiplyScalar(R).add(p.off).normalize(), depth: (p.mode === "press" ? Math.min(1, 0.18 + (last - p.t0) / 1100) : 0.16) * Math.min(1.5, soft) }));
           const bulge = (Fp.reduce((s, f) => s + f.depth, 0) * 0.05 + squash * 0.45) * R;
           for (let i = 0; i < n; i++) {
             const i3 = i * 3, x = rest[i3] / R, y = rest[i3 + 1] / R, z = rest[i3 + 2] / R;
@@ -263,13 +264,19 @@ window.TOOLS = [
             for (const f of Fp) {
               const c = x * f.h.x + y * f.h.y + z * f.h.z;
               r -= Math.exp(-(1 - c) * 16) * 0.38 * f.depth * R;
-              if (f.o.lengthSq() > 0) { const wgt = Math.exp(-(1 - c) * 9); ox += f.o.x * wgt; oy += f.o.y * wgt; oz += f.o.z * wgt; }
+              if (f.ol > 0.001) {
+                const wgt = Math.exp(-(1 - c) * 9); ox += f.o.x * wgt; oy += f.o.y * wgt; oz += f.o.z * wgt;
+                // gooey strand: the middle of the pull necks in and droops under gravity
+                const vu = x * f.u.x + y * f.u.y + z * f.u.z, mid = 4 * wgt * (1 - wgt) * Math.max(0, vu), amt = Math.min(1.4, f.ol / R) * mid; // only the side being pulled
+                const pinch = amt * 0.2 * Math.min(1.6, str) * (0.6 + 0.3 * visc), droop = amt * R * 0.3 * visc;  // pinch toward the strand's axis
+                ox -= (x - f.u.x * vu) * pinch * R - gB.x * droop; oy -= (y - f.u.y * vu) * pinch * R - gB.y * droop; oz -= (z - f.u.z * vu) * pinch * R - gB.z * droop;
+              }
             }
             let tx = x * r + ox, ty = y * r + oy, tz = z * r + oz;
             if (slump > 0.01) { // sag along gravity, spread sideways (volume kept), bottom stays put
               const hc = x * gB.x + y * gB.y + z * gB.z, px0 = x - gB.x * hc, py0 = y - gB.y * hc, pz0 = z - gB.z * hc;
               tx += (px0 * (sb - 1) + gB.x * hc * (sa - 1) + gB.x * (1 - sa)) * R; ty += (py0 * (sb - 1) + gB.y * hc * (sa - 1) + gB.y * (1 - sa)) * R; tz += (pz0 * (sb - 1) + gB.z * hc * (sa - 1) + gB.z * (1 - sa)) * R;
-              for (const W of walls) { if (!W.near) continue; const c = x * W.nl.x + y * W.nl.y + z * W.nl.z; if (c > 0) { const f = c * c * c * W.near * slump * 0.55 * R; tx += W.nl.x * f; ty += W.nl.y * f; tz += W.nl.z * f; } } // ooze into walls & corners
+              for (const W of walls) { if (!W.near) continue; const c = x * W.nl.x + y * W.nl.y + z * W.nl.z; if (c > 0) { const f = Math.pow(c, 3.4 - visc) * W.near * slump * (0.25 + 0.6 * visc) * R; tx += W.nl.x * f; ty += W.nl.y * f; tz += W.nl.z * f; } } // ooze into walls & corners
             }
             V[i3] = (V[i3] + (tx - D[i3]) * k) * damp; D[i3] += V[i3];
             V[i3 + 1] = (V[i3 + 1] + (ty - D[i3 + 1]) * k) * damp; D[i3 + 1] += V[i3 + 1];
